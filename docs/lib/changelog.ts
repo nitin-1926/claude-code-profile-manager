@@ -32,6 +32,20 @@ export type ChangelogSeries = {
 
 export const CHANGELOG: ChangelogSeries[] = [
   {
+    series: "0.9.x",
+    summary: "Your global instructions follow you into every profile.",
+    releases: [
+      {
+        date: "2026-12-16",
+        title: "Global CLAUDE.md in every profile",
+        categories: ["Fixed"],
+        bullets: [
+          "Every profile keeps your global `~/.claude/CLAUDE.md`. Claude Code now reads it only from inside the profile, so `ccpm run`, `ccpm sync`, `ccpm add` and `ccpm clone` give a profile with no `CLAUDE.md` of its own a one-line one that imports it. A profile's own `CLAUDE.md` stays exactly as you wrote it, and an empty one opts that profile out.",
+        ],
+      },
+    ],
+  },
+  {
     series: "0.7.x",
     summary:
       "Session history you can read and search, a two-row status line you choose the segments of, a usage notch for the desktop app, and one-line installers that work.",

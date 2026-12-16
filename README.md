@@ -463,7 +463,7 @@ did some of its work but at least one step failed), `4` `ccpm doctor` found heal
 1. **Project**: `<repo>/.claude/<asset>/` and `<repo>/.claude/settings.json`. Native Claude Code's loader already gives this priority.
 2. **Profile**: assets installed via `ccpm <asset> add --profile <name>`.
 3. **Global**: assets installed via `ccpm <asset> add --global` (live in `~/.ccpm/share/`).
-4. **Host cascade**: anything in `~/.claude/<asset>/` (a `/plugin install` inside a session, `npx skills add`, manual edits) auto-adopts into every profile at launch. Opt out with `ccpm config set cascade_auto_adopt false` or `--no-auto-adopt` on `run` / `sync`. Profile-local always wins over host; `ccpm doctor` flags shadowed names.
+4. **Host cascade**: anything in `~/.claude/<asset>/` (a `/plugin install` inside a session, `npx skills add`, manual edits) auto-adopts into every profile at launch. Opt out with `ccpm config set cascade_auto_adopt false` or `--no-auto-adopt` on `run` / `sync`. Profile-local always wins over host; `ccpm doctor` flags shadowed names. Your global `~/.claude/CLAUDE.md` comes along too: a profile with no `CLAUDE.md` of its own gets one that imports it (`@~/.claude/CLAUDE.md`), since Claude Code no longer loads it for a profile on its own. A profile's own `CLAUDE.md` is left as it is, and an empty one opts out.
 
 ### Settings merge order (lowest to highest)
 
