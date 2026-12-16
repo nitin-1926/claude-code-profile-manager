@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { useLive } from '@/lib/useLive'
 import type { Comparison, CompareRow, CompareStatus, Layer } from '@/types'
@@ -44,8 +44,11 @@ export function CompareTab({ profile, names }: { profile: string; names: string[
   )
   const [hideSame, setHideSame] = useState(true)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  // Env values are often tokens and API keys: masked until revealed per row.
+  // Env values are often tokens and API keys: masked until revealed per row,
+  // and masked again when the pair changes so a reveal never carries over to
+  // another profile's value under the same name.
   const [revealed, setRevealed] = useState<Set<string>>(new Set())
+  useEffect(() => setRevealed(new Set()), [profile, other])
 
   const toggle = (set: Set<string>, key: string) => {
     const next = new Set(set)
