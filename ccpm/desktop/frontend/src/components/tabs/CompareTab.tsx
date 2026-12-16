@@ -38,10 +38,13 @@ export function CompareTab({ profile, names }: { profile: string; names: string[
   const other = others.includes(picked) ? picked : (others[0] ?? '')
   // useLive refetches on ccpm:changed, so a CLI edit shows up while the tab is
   // open. Safe here: a comparison only reads, it writes nothing the watcher sees.
-  const [data, , error] = useLive<Comparison | null>(
+  const [live, , error] = useLive<Comparison | null>(
     () => (other ? api.compare.get(profile, other) : Promise.resolve(null)),
     [profile, other],
   )
+  // A failed refresh keeps useLive's last result; showing it under the error
+  // would pass a stale comparison off as current.
+  const data = error ? null : live
   const [hideSame, setHideSame] = useState(true)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   // Env values are often tokens and API keys: masked until revealed per row,
