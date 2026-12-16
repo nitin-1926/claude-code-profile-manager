@@ -182,7 +182,7 @@ function Row({
 }) {
   const masked = secret && !revealed
   // MCP definitions are shown as a summary; a difference can sit in a field
-  // the summary leaves out (args, env values, URL query).
+  // the summary leaves out (args, env values, URL path or query).
   const hiddenDiff = row.status === 'changed' && row.left === row.right && !secret
   return (
     <div className={cn(GRID, 'border-l-2 px-4 py-2', BAR[row.status], !last && 'border-b border-b-border')}>

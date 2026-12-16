@@ -274,9 +274,9 @@ func sameContent(a, b string) bool {
 }
 
 // mcpSummary describes an MCP server from an allowlist of fields. Definitions
-// carry tokens (env, headers, URL queries, args, unknown fields), so values
-// are compared whole but only these parts are ever shown: type, command, the
-// URL without credentials or query, the arg count, and env/header names.
+// carry tokens (env, headers, URL paths and queries, args, unknown fields), so
+// values are compared whole but only these parts are ever shown: type,
+// command, the URL's origin, the arg count, and env/header names.
 func mcpSummary(def interface{}) string {
 	m, _ := def.(map[string]interface{})
 	var parts []string
@@ -303,16 +303,17 @@ func mcpSummary(def interface{}) string {
 	return strings.Join(parts, " · ")
 }
 
+// redactURL keeps only the URL's origin. A path can carry a token as surely
+// as a query (https://host/<token>/mcp), so "/…" stands in for whatever
+// follows the host. Without a host there is no origin to show.
 func redactURL(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || u.Host == "" {
 		return "(unparseable url)"
 	}
-	hidden := u.RawQuery != "" || u.Fragment != ""
-	u.User, u.RawQuery, u.Fragment, u.ForceQuery = nil, "", "", false
-	s := u.String()
-	if hidden {
-		s += "?…"
+	s := u.Scheme + "://" + u.Host
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		s += "/…"
 	}
 	return s
 }

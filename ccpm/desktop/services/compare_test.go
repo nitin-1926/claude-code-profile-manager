@@ -117,7 +117,7 @@ func compareFixture(t *testing.T) (left, right string) {
 
 	writeFile(t, filepath.Join(home, ".claude.json"), `{"numStartups": 3, "mcpServers": {
 		"gh": {"command": "npx", "args": ["--token", "ghp_argsecret"], "env": {"GH_TOKEN": "ghp_envsecret"}},
-		"remote": {"type": "http", "url": "https://u:pwsecret@api.example.com/mcp?key=urlsecret", "headers": {"Authorization": "Bearer hdrsecret"}}
+		"remote": {"type": "http", "url": "https://u:pwsecret@api.example.com/pathsecret/mcp?key=urlsecret", "headers": {"Authorization": "Bearer hdrsecret"}}
 	}}`)
 	writeFile(t, filepath.Join(ccpm, "share", "mcp", right+".json"), `{"beta-only": {"command": "x"}}`)
 	return left, right
@@ -161,7 +161,7 @@ func TestCompareRows(t *testing.T) {
 		"env/API_TOKEN":          {Status: StatusChanged, Left: "sk-secret-left", LeftLayer: LayerGlobal, Right: "sk-secret-right", RightLayer: LayerGlobal},
 		"env/LAUNCH_VAR":         {Status: StatusOnlyLeft, Left: "launch-secret", LeftLayer: LayerProfile},
 		"mcp/gh":                 {Status: StatusSame, Left: "npx · 2 args · env: GH_TOKEN", LeftLayer: LayerHost, Right: "npx · 2 args · env: GH_TOKEN", RightLayer: LayerHost},
-		"mcp/remote":             {Status: StatusSame, Left: "http · https://api.example.com/mcp?… · headers: Authorization", LeftLayer: LayerHost, Right: "http · https://api.example.com/mcp?… · headers: Authorization", RightLayer: LayerHost},
+		"mcp/remote":             {Status: StatusSame, Left: "http · https://api.example.com/… · headers: Authorization", LeftLayer: LayerHost, Right: "http · https://api.example.com/… · headers: Authorization", RightLayer: LayerHost},
 		"mcp/beta-only":          {Status: StatusOnlyRight, Right: "x", RightLayer: LayerProfile},
 	}
 	for key, w := range want {
@@ -196,7 +196,7 @@ func TestCompareSendsNoMCPSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(c)
-	for _, s := range []string{"ghp_argsecret", "ghp_envsecret", "pwsecret", "urlsecret", "hdrsecret"} {
+	for _, s := range []string{"ghp_argsecret", "ghp_envsecret", "pwsecret", "pathsecret", "urlsecret", "hdrsecret"} {
 		if strings.Contains(string(b), s) {
 			t.Errorf("%q reached the frontend", s)
 		}
@@ -275,4 +275,20 @@ func TestCompareMalformedSettingsIsAnError(t *testing.T) {
 		t.Fatal("nil DTO alongside the error")
 	}
 	assertNoNullArrays(t, c, "categories")
+}
+
+func TestRedactURL(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://u:pw@api.example.com:8443/tok/mcp?key=k#f": "https://api.example.com:8443/…",
+		"https://api.example.com/":                          "https://api.example.com",
+		"http://localhost:3000":                             "http://localhost:3000",
+		"https://api.example.com?key=k":                     "https://api.example.com/…",
+		"api.example.com/tok/mcp":                           "(unparseable url)",
+		"localhost:3000/tok":                                "(unparseable url)",
+		"://bad":                                            "(unparseable url)",
+	} {
+		if got := redactURL(raw); got != want {
+			t.Errorf("redactURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
 }
