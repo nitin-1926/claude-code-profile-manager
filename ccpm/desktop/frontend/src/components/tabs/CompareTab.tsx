@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api } from '@/lib/api'
+import { useLive } from '@/lib/useLive'
 import type { Comparison, CompareRow, CompareStatus, Layer } from '@/types'
 import { LayerBadge } from '@/components/LayerBadge'
 import { SectionLabel } from '@/components/ui/SectionLabel'
@@ -35,26 +36,16 @@ export function CompareTab({ profile, names }: { profile: string; names: string[
   const [picked, setPicked] = useState('')
   // Falls back when the picked profile is renamed or deleted under the tab.
   const other = others.includes(picked) ? picked : (others[0] ?? '')
-  const [data, setData] = useState<Comparison | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // useLive refetches on ccpm:changed, so a CLI edit shows up while the tab is
+  // open. Safe here: a comparison only reads, it writes nothing the watcher sees.
+  const [data, , error] = useLive<Comparison | null>(
+    () => (other ? api.compare.get(profile, other) : Promise.resolve(null)),
+    [profile, other],
+  )
   const [hideSame, setHideSame] = useState(true)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   // Env values are often tokens and API keys: masked until revealed per row.
   const [revealed, setRevealed] = useState<Set<string>>(new Set())
-
-  useEffect(() => {
-    if (!other) return
-    let alive = true
-    setData(null)
-    setError(null)
-    api.compare
-      .get(profile, other)
-      .then((c) => alive && setData(c))
-      .catch((e) => alive && setError(String(e)))
-    return () => {
-      alive = false
-    }
-  }, [profile, other])
 
   const toggle = (set: Set<string>, key: string) => {
     const next = new Set(set)
