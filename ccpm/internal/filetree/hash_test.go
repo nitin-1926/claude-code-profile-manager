@@ -1,7 +1,10 @@
 package filetree
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -91,5 +94,43 @@ func TestContentHashBudget(t *testing.T) {
 	}
 	if _, err := ContentHash(tmp, 10, 4); err != nil {
 		t.Errorf("exactly at budget: %v", err)
+	}
+}
+
+// The entry budget covers the whole tree, empty directories included, and a
+// directory past it fails however many entries it holds.
+func TestContentHashEntryBudgetAcrossDirs(t *testing.T) {
+	tmp := t.TempDir()
+	writeTree(t, tmp, map[string]string{"a/1": "", "a/2": "", "b/1": ""})
+	if err := os.Mkdir(filepath.Join(tmp, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// root, a, b, empty, a/1, a/2, b/1
+	if _, err := ContentHash(tmp, 100, 7); err != nil {
+		t.Errorf("exactly at budget: %v", err)
+	}
+	if _, err := ContentHash(tmp, 100, 6); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("one over budget: err = %v, want ErrTooLarge", err)
+	}
+
+	big := filepath.Join(tmp, "big")
+	files := map[string]string{}
+	for i := 0; i < 300; i++ {
+		files[fmt.Sprintf("f%03d", i)] = ""
+	}
+	writeTree(t, big, files)
+	if _, err := ContentHash(big, 100, 50); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("300 entries, budget 50: err = %v, want ErrTooLarge", err)
+	}
+}
+
+// Pins what is hashed and in which order: entries sorted by name, whatever
+// order the directory lists them in.
+func TestContentHashFormat(t *testing.T) {
+	tmp := t.TempDir()
+	writeTree(t, tmp, map[string]string{"b": "B", "a/x": "X"})
+	sum := sha256.Sum256([]byte("d .\x00d a\x00f a/x\x001\x00Xf b\x001\x00B"))
+	if got := mustHash(t, tmp); got != hex.EncodeToString(sum[:]) {
+		t.Errorf("hash = %s, want the sorted d/f stream", got)
 	}
 }
