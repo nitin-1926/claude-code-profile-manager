@@ -82,6 +82,8 @@ func ApplyGlobalsWithOptions(profileDir, profileName string, opts Options) error
 	// Step 2 — host adoption. Gated by both the persistent setting and the
 	// per-call opt-out.
 	if !opts.SkipHostAdoption && cascadeAutoAdoptEnabled() {
+		importHostMemory(profileDir, profileName, opts.QuietAdoption)
+
 		newDirEntries, err := scanHostUnadopted(m)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: scanning host assets failed: %v\n", err)
@@ -153,6 +155,8 @@ func EnsureHostAdoption(profileDir, profileName string, skip bool) error {
 	if skip || !cascadeAutoAdoptEnabled() {
 		return nil
 	}
+	importHostMemory(profileDir, profileName, false)
+
 	m, err := manifest.Load()
 	if err != nil {
 		return fmt.Errorf("loading manifest: %w", err)
