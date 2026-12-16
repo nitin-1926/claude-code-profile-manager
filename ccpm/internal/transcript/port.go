@@ -50,7 +50,7 @@ func Port(from, to Scope, sessionID string) (PortResult, error) {
 	ix, _ := BuildIndex(from.Dir) // a build error still yields a usable index
 	e := ix.Entries[sessionID]
 	if e == nil || sessionIDFromPath(e.RelPath) != sessionID {
-		return PortResult{}, fmt.Errorf("profile %q has no session %s", from.Profile, sessionID)
+		return PortResult{}, sessionNotFound(from.Profile, sessionID, ix)
 	}
 
 	res := PortResult{SessionID: sessionID, Cwd: e.Cwd}
@@ -106,6 +106,22 @@ func Port(from, to Scope, sessionID string) (PortResult, error) {
 		return PortResult{}, fmt.Errorf("indexing session in profile %q: %w", to.Profile, err)
 	}
 	return res, nil
+}
+
+// sessionNotFound names the one session whose id is a prefix of the one asked
+// for, or the reverse: a stray or missing character at the end is the usual way
+// a pasted id goes wrong, and the bare refusal reads as if the session were gone.
+func sessionNotFound(profile, id string, ix *Index) error {
+	var near []string
+	for k, e := range ix.Entries {
+		if k != id && sessionIDFromPath(e.RelPath) == k && (strings.HasPrefix(id, k) || strings.HasPrefix(k, id)) {
+			near = append(near, k)
+		}
+	}
+	if len(near) == 1 {
+		return fmt.Errorf("profile %q has no session %s. Did you mean %s?", profile, id, near[0])
+	}
+	return fmt.Errorf("profile %q has no session %s", profile, id)
 }
 
 // readPortSource reads a transcript named by a projects-relative path, which came

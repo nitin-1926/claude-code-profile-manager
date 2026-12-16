@@ -319,10 +319,24 @@ func TestPortRefusals(t *testing.T) {
 	t.Run("unknown session", func(t *testing.T) {
 		e := portFixture(t)
 		_, err := Port(e.from, e.to, "00000000-0000-0000-0000-000000000000")
-		if err == nil || !strings.Contains(err.Error(), "has no session") {
+		if err == nil || !strings.Contains(err.Error(), "has no session") || strings.Contains(err.Error(), "Did you mean") {
 			t.Errorf("err = %v", err)
 		}
 	})
+	// A stray character typed after the id, or a truncated one, names the real
+	// session instead of reading as if it were gone.
+	for _, typed := range []string{portID + "0", portID[:8]} {
+		t.Run("near miss "+typed, func(t *testing.T) {
+			e := portFixture(t)
+			_, err := Port(e.from, e.to, typed)
+			if err == nil || !strings.Contains(err.Error(), "Did you mean "+portID+"?") {
+				t.Errorf("err = %v", err)
+			}
+			if _, statErr := os.Stat(e.dst); statErr == nil {
+				t.Error("a near miss was ported instead of refused")
+			}
+		})
+	}
 	t.Run("pruned transcript", func(t *testing.T) {
 		e := portFixture(t)
 		if _, err := BuildIndex(e.from.Dir); err != nil {
