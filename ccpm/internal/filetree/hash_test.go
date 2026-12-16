@@ -133,4 +133,19 @@ func TestContentHashFormat(t *testing.T) {
 	if got := mustHash(t, tmp); got != hex.EncodeToString(sum[:]) {
 		t.Errorf("hash = %s, want the sorted d/f stream", got)
 	}
+
+	// Enough names that the directory's own listing order (a hash order on
+	// APFS) is not already lexical.
+	flat := filepath.Join(tmp, "flat")
+	files, want := map[string]string{}, "d .\x00"
+	for i := 0; i < 40; i++ {
+		name := fmt.Sprintf("%02d", i)
+		files[name] = ""
+		want += "f " + name + "\x000\x00"
+	}
+	writeTree(t, flat, files)
+	sum = sha256.Sum256([]byte(want))
+	if got := mustHash(t, flat); got != hex.EncodeToString(sum[:]) {
+		t.Errorf("40-file hash = %s, want the stream in lexical order", got)
+	}
 }
