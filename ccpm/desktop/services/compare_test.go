@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -291,4 +292,43 @@ func TestRedactURL(t *testing.T) {
 			t.Errorf("redactURL(%q) = %q, want %q", raw, got, want)
 		}
 	}
+}
+
+// Managed policy merges last, so a key it sets is attributed to it on both
+// tabs, over the global fragment and the host; other keys keep their layer.
+func TestManagedSettingsWinAttribution(t *testing.T) {
+	left, right := compareFixture(t)
+	managed := t.TempDir()
+	t.Cleanup(settingsmerge.SetManagedSettingsDirForTest(managed))
+	writeFile(t, filepath.Join(managed, "managed-settings.json"),
+		`{"model":"haiku","cleanupPeriodDays":7,"env":{"POLICY_VAR":"1"}}`)
+
+	c, err := NewCompare().Compare(left, right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := rowsByKey(c)
+	for _, key := range []string{"setting/model", "setting/cleanupPeriodDays", "env/POLICY_VAR"} {
+		r := rows[key]
+		if r.Status != StatusSame || r.LeftLayer != LayerManaged || r.RightLayer != LayerManaged {
+			t.Errorf("%s: status=%s layers=%q/%q, want same managed/managed", key, r.Status, r.LeftLayer, r.RightLayer)
+		}
+	}
+	if r := rows["setting/longKey"]; r.LeftLayer != LayerGlobal || r.RightLayer != LayerGlobal {
+		t.Errorf("setting/longKey layers=%q/%q, want global/global", r.LeftLayer, r.RightLayer)
+	}
+
+	cas, err := NewCascade().Get(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range cas.Settings {
+		if st.Key == "model" {
+			if st.Layer != LayerManaged || !slices.Contains(st.Contributors, LayerManaged) {
+				t.Errorf("cascade model: layer=%q contributors=%v, want managed among them", st.Layer, st.Contributors)
+			}
+			return
+		}
+	}
+	t.Error("cascade has no model setting")
 }

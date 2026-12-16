@@ -14,13 +14,15 @@ import (
 )
 
 // Layer is which level of the cascade an asset/setting resolves from.
-// v1 covers host (~/.claude, cascaded) → global (~/.ccpm/share) → profile.
+// v1 covers host (~/.claude, cascaded) → global (~/.ccpm/share) → profile,
+// plus managed (OS-level policy) for settings, which overrides them all.
 type Layer string
 
 const (
 	LayerHost    Layer = "host"
 	LayerGlobal  Layer = "global"
 	LayerProfile Layer = "profile"
+	LayerManaged Layer = "managed"
 )
 
 // assetKinds are the symlink-backed asset directories inside a profile.
@@ -149,21 +151,25 @@ func shadows(kind, name string, winner Layer, hostRoot, globalRoot string) []Lay
 	return out
 }
 
-// settingLayers are the three v1 settings docs, lowest → highest precedence.
-type settingLayers struct{ profile, host, share map[string]interface{} }
+// settingLayers are the settings docs, lowest → highest precedence.
+type settingLayers struct{ profile, host, share, managed map[string]interface{} }
 
 func loadSettingLayers(profileDir, profile, hostRoot, base string) settingLayers {
 	var l settingLayers
 	l.profile, _ = settingsmerge.LoadJSON(filepath.Join(profileDir, "settings.json"))
 	l.host, _ = settingsmerge.LoadJSON(filepath.Join(hostRoot, "settings.json"))
 	l.share, _ = settingsmerge.LoadJSON(filepath.Join(base, "share", "settings", profile+".json"))
+	l.managed, _ = settingsmerge.LoadManagedSettings()
 	return l
 }
 
 // winner is the highest-precedence layer that sets the (nested) key path:
-// global fragment > host > profile, and profile when none of them does.
+// managed > global fragment > host > profile, and profile when none of them
+// does. Managed is first because ComputeMerged applies it last.
 func (l settingLayers) winner(path ...string) Layer {
 	switch {
+	case hasPath(l.managed, path):
+		return LayerManaged
 	case hasPath(l.share, path):
 		return LayerGlobal
 	case hasPath(l.host, path):
@@ -188,7 +194,7 @@ func hasPath(doc map[string]interface{}, path []string) bool {
 
 func collectSettings(profileDir, profile, hostRoot, base string) ([]CascadeSetting, error) {
 	layers := loadSettingLayers(profileDir, profile, hostRoot, base)
-	profileS, hostS, shareS := layers.profile, layers.host, layers.share
+	profileS, hostS, shareS, managedS := layers.profile, layers.host, layers.share, layers.managed
 
 	// effective values straight from the engine (single source of truth). A
 	// merge error is returned, not shown as a profile with no settings.
@@ -213,6 +219,9 @@ func collectSettings(profileDir, profile, hostRoot, base string) ([]CascadeSetti
 		}
 		if _, ok := shareS[k]; ok {
 			contributors = append(contributors, LayerGlobal)
+		}
+		if _, ok := managedS[k]; ok {
+			contributors = append(contributors, LayerManaged)
 		}
 		_, isObj := effective[k].(map[string]interface{})
 		out = append(out, CascadeSetting{

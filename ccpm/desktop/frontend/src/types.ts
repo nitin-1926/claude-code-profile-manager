@@ -20,7 +20,7 @@ export interface Profile {
   counts: AssetCounts
 }
 
-export type Layer = 'host' | 'global' | 'profile'
+export type Layer = 'host' | 'global' | 'profile' | 'managed'
 
 export interface CascadeAsset {
   kind: string
