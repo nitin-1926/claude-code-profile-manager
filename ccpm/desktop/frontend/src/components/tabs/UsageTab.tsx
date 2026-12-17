@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
-import type { Block, Usage, UsageNamed } from '@/types'
-import { humanMinutes, humanTokens, money } from '@/lib/format'
+import { useLive } from '@/lib/useLive'
+import type { Block, LimitWindow, ProfileLimits, Usage, UsageNamed } from '@/types'
+import { humanMinutes, humanTokens, money, renewal, timeAgo } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SectionLabel } from '@/components/ui/SectionLabel'
 import { Flame, Timer } from 'lucide-react'
@@ -49,6 +50,8 @@ export function UsageTab({ profile }: { profile: string }) {
 
   return (
     <div className="px-6 py-5">
+      <AllProfileLimits current={profile} />
+
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           Token usage
@@ -82,18 +85,23 @@ export function UsageTab({ profile }: { profile: string }) {
         </div>
       )}
 
-      {active && <ActiveBlockCard block={active} />}
+      {active && <ActiveBlockCard block={active} costUnknown={data?.costUnknown ?? false} />}
 
       {data && data.totals.total > 0 && (
         <>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat label="Cost (est.)" value={money(data.cost)} accent />
+            <Stat label="Cost (est.)" value={data.costUnknown ? 'Unknown' : money(data.cost)} accent />
             <Stat label="Total" value={humanTokens(data.totals.total)} />
             <Stat label="Input" value={humanTokens(data.totals.input)} />
             <Stat label="Output" value={humanTokens(data.totals.output)} />
             <Stat label="Cache read" value={humanTokens(data.totals.cacheRead)} />
             <Stat label="Messages" value={humanTokens(data.messages)} />
           </div>
+          {data.costUnknown && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              This profile uses another endpoint, which sets its own prices. Check your provider's dashboard for cost.
+            </p>
+          )}
 
           <section className="mt-7">
             <SectionLabel>Activity</SectionLabel>
@@ -120,9 +128,73 @@ export function UsageTab({ profile }: { profile: string }) {
   )
 }
 
+// AllProfileLimits sets every profile's plan limits side by side, so the one you
+// are not in can be read from the one you are. These are cached readings from each
+// profile's status line, hence the Updated column.
+function AllProfileLimits({ current }: { current: string }) {
+  const [limits, reload, error] = useLive<ProfileLimits[]>(() => api.limits.all(), [])
+  // A window resets with no file write for the watcher to see, and Go decides
+  // what has expired, so ask again on the same minute the notch redraws on.
+  useEffect(() => {
+    const t = setInterval(reload, 60_000)
+    return () => clearInterval(t)
+  }, [reload])
+
+  if (error) return <div className="mb-5 text-sm text-destructive">Could not load plan limits: {error}</div>
+  if (!limits || limits.length === 0) return null
+
+  return (
+    <section className="mb-7">
+      <SectionLabel>Plan limits, every profile</SectionLabel>
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <table className="w-full text-xs">
+          <thead className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="px-4 py-2 font-medium">Profile</th>
+              <th className="px-4 py-2 font-medium">5-hour</th>
+              <th className="px-4 py-2 font-medium">7-day</th>
+              <th className="px-4 py-2 font-medium">Closest</th>
+              <th className="px-4 py-2 font-medium">Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {limits.map((p) => (
+              <tr key={p.profile} className="border-b border-border last:border-b-0">
+                <td className={cn('px-4 py-2', p.profile === current && 'font-semibold text-primary')}>{p.profile}</td>
+                <LimitCell reading={p.windows.find((w) => w.key === 'five_hour')} />
+                <LimitCell reading={p.windows.find((w) => w.key === 'seven_day')} />
+                <td className={cn('px-4 py-2', !p.closest && 'text-muted-foreground')}>
+                  {p.closest === 'five_hour' ? '5-hour' : p.closest === 'seven_day' ? '7-day' : 'unknown'}
+                </td>
+                <td className="px-4 py-2 text-muted-foreground">
+                  {p.available
+                    ? timeAgo(new Date(p.capturedAt * 1000).toISOString())
+                    : p.reason === 'not-subscription-account'
+                      ? 'Plan does not report limits'
+                      : 'No reading yet'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+function LimitCell({ reading }: { reading?: LimitWindow }) {
+  if (!reading || reading.expired) return <td className="px-4 py-2 text-muted-foreground">unknown</td>
+  return (
+    <td className="px-4 py-2 tabular-nums">
+      {Math.floor(reading.usedPercentage)}%
+      {reading.resetsAt > 0 && <span className="text-muted-foreground">, renews {renewal(reading.resetsAt)}</span>}
+    </td>
+  )
+}
+
 // ActiveBlockCard is the live "current 5-hour block" monitor: cost/tokens so
 // far, burn rate, time left in the window, and the projected end-of-block cost.
-function ActiveBlockCard({ block }: { block: Block }) {
+function ActiveBlockCard({ block, costUnknown }: { block: Block; costUnknown: boolean }) {
   const pct = Math.min(100, Math.max(0, ((300 - block.remainingMinutes) / 300) * 100))
   return (
     <div className="mb-5 rounded-xl border border-primary/30 bg-primary/5 p-4">
@@ -138,10 +210,10 @@ function ActiveBlockCard({ block }: { block: Block }) {
         <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <BlockStat label="Cost so far" value={money(block.cost)} accent />
+        <BlockStat label="Cost so far" value={costUnknown ? 'Unknown' : money(block.cost)} accent />
         <BlockStat label="Tokens" value={humanTokens(block.total)} />
-        <BlockStat label="Burn" value={`${money(block.costPerHour)}/hr`} />
-        <BlockStat label="Projected" value={money(block.projectedCost)} />
+        <BlockStat label="Burn" value={costUnknown ? 'Unknown' : `${money(block.costPerHour)}/hr`} />
+        <BlockStat label="Projected" value={costUnknown ? 'Unknown' : money(block.projectedCost)} />
       </div>
     </div>
   )

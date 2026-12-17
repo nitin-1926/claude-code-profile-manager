@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/config"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/usage"
@@ -29,6 +30,10 @@ type LimitWindowDTO struct {
 	UsedPercentage float64 `json:"usedPercentage"`
 	// ResetsAt is Unix seconds; 0 means Claude Code reported no reset clock.
 	ResetsAt int64 `json:"resetsAt"`
+	// Expired means ResetsAt has passed with no newer reading, so UsedPercentage
+	// describes a window that no longer exists. Computed here so the frontend
+	// does not grow a second copy of that rule.
+	Expired bool `json:"expired"`
 }
 
 // ProfileLimits is the per-profile payload behind one ring on the rail.
@@ -45,6 +50,9 @@ type ProfileLimits struct {
 	// CapturedAt is Unix seconds; 0 when there is no reading.
 	CapturedAt int64            `json:"capturedAt"`
 	Windows    []LimitWindowDTO `json:"windows"`
+	// Closest is the key of the window nearest its limit; empty when neither
+	// window has a current reading.
+	Closest string `json:"closest"`
 }
 
 // LimitsService surfaces the per-profile subscription windows cached by
@@ -64,7 +72,7 @@ func (s *LimitsService) Get(profile string) (ProfileLimits, error) {
 	if !ok {
 		return emptyLimits(profile, ReasonNoData), nil
 	}
-	return limitsFor(profile, pc.Dir), nil
+	return limitsForProfile(profile, pc), nil
 }
 
 // All returns every configured profile's windows, name-sorted so the rail's
@@ -83,9 +91,20 @@ func (s *LimitsService) All() ([]ProfileLimits, error) {
 
 	out := make([]ProfileLimits, 0, len(names))
 	for _, name := range names {
-		out = append(out, limitsFor(name, cfg.Profiles[name].Dir))
+		out = append(out, limitsForProfile(name, cfg.Profiles[name]))
 	}
 	return out, nil
+}
+
+// limitsForProfile is limitsFor with what the profile's config knows and its
+// .claude.json can't say: an API-key profile holds no subscription tier, yet it
+// will never report limits, so "no reading yet" would wait forever.
+func limitsForProfile(name string, pc config.ProfileConfig) ProfileLimits {
+	l := limitsFor(name, pc.Dir)
+	if !l.Available && pc.AuthMethod == "api_key" {
+		l.Reason = ReasonNotSubscribed
+	}
+	return l
 }
 
 func limitsFor(profile, dir string) ProfileLimits {
@@ -99,6 +118,7 @@ func limitsFor(profile, dir string) ProfileLimits {
 		return out
 	}
 
+	now := time.Now()
 	windows := make([]LimitWindowDTO, 0, len(l.Windows))
 	for _, w := range l.Windows {
 		windows = append(windows, LimitWindowDTO{
@@ -106,6 +126,7 @@ func limitsFor(profile, dir string) ProfileLimits {
 			Label:          w.Label,
 			UsedPercentage: w.UsedPercentage,
 			ResetsAt:       w.ResetsAt,
+			Expired:        w.Expired(now),
 		})
 	}
 	return ProfileLimits{
@@ -116,6 +137,7 @@ func limitsFor(profile, dir string) ProfileLimits {
 		Reason:     ReasonOK,
 		CapturedAt: l.CapturedAt,
 		Windows:    windows,
+		Closest:    l.Overview(now).Closest,
 	}
 }
 
