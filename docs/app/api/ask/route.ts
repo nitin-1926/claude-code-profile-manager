@@ -12,7 +12,7 @@ import { checkRateLimit } from "@/lib/ai/rate-limit";
 
 export const runtime = "nodejs";
 
-const MAX_CONTEXT_BYTES = 64 * 1024;
+const MAX_CONTEXT_BYTES = 96 * 1024;
 
 let cachedContext: string | null = null;
 

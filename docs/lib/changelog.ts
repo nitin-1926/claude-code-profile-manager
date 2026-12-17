@@ -34,10 +34,10 @@ export const CHANGELOG: ChangelogSeries[] = [
   {
     series: "0.9.x",
     summary:
-      "Profiles that run Claude Code against other providers, using each provider's own API key.",
+      "Compare two profiles, share a profile with your team, run Claude Code inside the desktop app, get warned before a limit, hand a session to another profile, and use other providers.",
     releases: [
       {
-        date: "2026-11-04",
+        date: "2026-12-17",
         title: "Provider presets",
         categories: ["Added"],
         bullets: [
@@ -45,6 +45,60 @@ export const CHANGELOG: ChangelogSeries[] = [
           "The desktop app's new-profile dialog offers the same presets, with a masked key field and a link to the provider's setup guide.",
           "A provider profile launches with its own endpoint and key whatever your shell or `~/.claude/settings.json` holds, so an Anthropic key set there never travels to the provider.",
           "For any profile with its own `ANTHROPIC_BASE_URL`, the desktop Usage tab now shows cost as unknown, and the History tab and status line leave it out, because Anthropic's prices say nothing about another endpoint. The Usage notch settings now tell you an API-key profile does not report limits, rather than waiting for a reading.",
+        ],
+      },
+      {
+        date: "2026-12-17",
+        title: "Open a session in another profile",
+        categories: ["Added"],
+        bullets: [
+          "`ccpm sessions port <id> --from <A> --to <B>` copies a session into another profile and prints the exact command that continues it there. The original stays where it was, and the two copies continue separately.",
+          "The History tab has an \"Open in profile…\" action on every session and in the reader. It lists your other profiles by headroom, with their 5-hour and 7-day usage, renewal times and how old each reading is, and one click continues the session in the profile you pick. It never switches on its own.",
+          "When the profile you are in is at or near a limit, the dialog leads with that, and it states the tradeoffs up front: the cold cache on the new account, usage credits as the option that keeps you on the same account, and `/rewind` checkpoints staying behind.",
+          "Usage stays accurate across a handoff. Tokens already spent stay with the source profile, and only what is added after the copy counts toward the target.",
+        ],
+      },
+      {
+        date: "2026-12-17",
+        title: "Limit alerts, session-end notifications, and every profile's limits at a glance",
+        categories: ["Added"],
+        bullets: [
+          "`ccpm usage --all` now ends with every profile's 5-hour and 7-day limits side by side: percent used, when each renews, which window is closest, and how old the reading is. `--json` adds the same data as a `limits` object on each profile. A profile with no reading shows `unknown`.",
+          "The desktop Usage tab shows the same table, so you can see which profile has headroom from whichever one you are in.",
+          "Limit alerts in the desktop app, off by default: a macOS notification at a warning level you choose (80% by default), at 100%, and when a window renews, for both the 5-hour and 7-day windows of every profile, such as `work is at 80% of its 5-hour limit, renews 15:45`. Each crossing alerts once, restarting the app never repeats one, and alerts use the numbers ccpm already caches, with no network call.",
+          "A session-ended notification in the desktop app, off by default: the profile with its tokens and estimated cost, as soon as a Claude Code session finishes.",
+        ],
+      },
+      {
+        date: "2026-12-17",
+        title: "CCPM Desktop: a terminal inside the app",
+        categories: ["Added"],
+        bullets: [
+          "A new Terminal tab runs Claude Code right inside CCPM. Run on the toolbar opens a session there, and you can open several per profile, each in its own labelled sub-tab.",
+          "Resume in History now continues a past session in that tab, in the folder it was started from, with the full conversation restored.",
+          "Sessions keep running while you switch tabs or profiles and pick up exactly where they were. Copy and paste work as usual, and Shift+Enter adds a new line in Claude Code's prompt.",
+          "Closing a session asks first and ends everything it started, and quitting the app closes every session cleanly.",
+        ],
+      },
+      {
+        date: "2026-12-17",
+        title: "Share a profile with your team",
+        categories: ["Added", "Security"],
+        bullets: [
+          "`ccpm export` now makes a bundle you can hand to a teammate: every settings `env` value and every MCP server `env` and header value is replaced with the placeholder `__CCPM_REDACTED__`, with the key kept. The export tells you how many values it replaced. Pass `--include-secrets` to keep the real values when moving between your own machines.",
+          "After `ccpm import-bundle` restores a profile, it lists each placeholder and how to fill it in: `ccpm settings set env.<KEY> <value> --profile <name>` for settings env, and the MCP fragment file to edit for MCP env and headers.",
+          "`ccpm import-bundle --dry-run` shows what a bundle would run and which values need filling in, without restoring anything. Add `--json` for scripts.",
+          "The desktop app can export a profile (with an option to include secret values for your own machines) and import a bundle, showing its hooks, MCP servers, command settings and placeholder keys for you to review before it imports.",
+        ],
+      },
+      {
+        date: "2026-12-17",
+        title: "CCPM Desktop: compare two profiles",
+        categories: ["Added"],
+        bullets: [
+          "A new Compare tab puts the selected profile side by side with any other: skills, agents, commands, rules, hooks, MCP servers, plugins, permissions, env and settings. Each item shows where it comes from (profile, global, host or managed policy) and whether it is the same, different, or only on one side, so \"why does this profile behave differently?\" takes one look.",
+          "Identical rows are hidden by default and every category shows how many items differ. Assets kept as a copy in each profile are compared by content, so two identical copies up to 16 MiB and 5,000 entries count as the same. Larger copies are listed as differing, which keeps the tab fast.",
+          "Env values stay masked until you reveal them, and MCP servers are summarised without their secrets.",
         ],
       },
     ],
