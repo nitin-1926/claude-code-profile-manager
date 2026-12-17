@@ -172,14 +172,15 @@ func snapshot(profile string, pc config.ProfileConfig) (map[string]map[string]en
 			}
 			// A rule's value is its bucket, so a rule moved from allow to deny
 			// reads as changed. Arrays replace wholesale in the merge, so a
-			// rule's layer is its bucket's.
+			// rule's layer is its bucket's. A rule in several buckets takes the
+			// last one's, the bucket Claude Code enforces (deny over ask over allow).
 			for _, bucket := range []string{"allow", "ask", "deny"} {
 				for _, rule := range toStrings(perms[bucket]) {
-					val, layer := bucket, layers.winner(key, bucket)
+					val := bucket
 					if prev, ok := out["permission"][rule]; ok {
-						val, layer = prev.value+", "+bucket, prev.layer
+						val = prev.value + ", " + bucket
 					}
-					put("permission", rule, val, val, layer)
+					put("permission", rule, val, val, layers.winner(key, bucket))
 				}
 			}
 		case "enabledPlugins":
