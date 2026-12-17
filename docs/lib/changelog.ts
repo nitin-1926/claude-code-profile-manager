@@ -32,12 +32,12 @@ export type ChangelogSeries = {
 
 export const CHANGELOG: ChangelogSeries[] = [
   {
-    series: "0.7.x",
+    series: "0.9.x",
     summary:
-      "Session history you can read and search, a two-row status line you choose the segments of, a usage notch for the desktop app, and one-line installers that work.",
+      "Compare two profiles.",
     releases: [
       {
-        date: "2026-10-26",
+        date: "2026-12-17",
         title: "CCPM Desktop: compare two profiles",
         categories: ["Added"],
         bullets: [
@@ -46,6 +46,13 @@ export const CHANGELOG: ChangelogSeries[] = [
           "Env values stay masked until you reveal them, and MCP servers are summarised without their secrets.",
         ],
       },
+    ],
+  },
+  {
+    series: "0.7.x",
+    summary:
+      "Session history you can read and search, a two-row status line you choose the segments of, a usage notch for the desktop app, and one-line installers that work.",
+    releases: [
       {
         date: "2026-09-30",
         title: "Security fixes",
