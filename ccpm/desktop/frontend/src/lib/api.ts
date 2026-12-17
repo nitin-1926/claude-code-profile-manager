@@ -133,7 +133,7 @@ export const api = {
     // failures reject.
     resume: (profile: string, id: string) => HistoryResume(profile, id) as unknown as Promise<TerminalSession>,
     openInProfile: (source: string, target: string, id: string) =>
-      HistoryOpenInProfile(source, target, id) as unknown as Promise<CmdResult>,
+      HistoryOpenInProfile(source, target, id) as unknown as Promise<TerminalSession>,
   },
   // Embedded terminals. Sessions live in Go and outlive any view: a view
   // attaches (scrollback + seq), then follows onData, dropping chunks whose

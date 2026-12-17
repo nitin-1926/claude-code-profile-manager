@@ -389,25 +389,25 @@ func (s *HistoryService) Resume(profile, sessionID string) (TerminalSession, err
 }
 
 // OpenInProfile continues a session under another profile: it copies the
-// transcript across, then resumes it there. Always a direct user action.
-func (s *HistoryService) OpenInProfile(source, target, sessionID string) CmdResult {
+// transcript across, then resumes it there in an embedded terminal, exactly as
+// Resume does. Always a direct user action.
+func (s *HistoryService) OpenInProfile(source, target, sessionID string) (TerminalSession, error) {
 	if !safeSessionID.MatchString(sessionID) {
-		return CmdResult{Error: "refusing to port an implausible session id"}
+		return TerminalSession{}, errors.New("refusing to port an implausible session id")
 	}
 	from, to := profileDir(source), profileDir(target)
 	if from == "" {
-		return CmdResult{Error: "unknown profile: " + source}
+		return TerminalSession{}, errors.New("unknown profile: " + source)
 	}
 	if to == "" {
-		return CmdResult{Error: "unknown profile: " + target}
+		return TerminalSession{}, errors.New("unknown profile: " + target)
 	}
-	_, err := transcript.Port(
+	if _, err := transcript.Port(
 		transcript.Scope{Profile: source, Dir: from},
 		transcript.Scope{Profile: target, Dir: to},
 		sessionID,
-	)
-	if err != nil {
-		return CmdResult{Error: err.Error()}
+	); err != nil {
+		return TerminalSession{}, err
 	}
 	return s.Resume(target, sessionID)
 }

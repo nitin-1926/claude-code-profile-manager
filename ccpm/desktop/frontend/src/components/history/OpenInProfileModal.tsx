@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
-import type { HistorySession, LimitWindow, ProfileLimits } from '@/types'
+import type { HistorySession, LimitWindow, ProfileLimits, TerminalSession } from '@/types'
 import { timeAgo } from '@/lib/format'
 import { Modal } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
@@ -86,10 +86,13 @@ export function OpenInProfileModal({
   source,
   session,
   onClose,
+  onOpened,
 }: {
   source: string
   session: HistorySession | null
   onClose: () => void
+  /** The embedded terminal the session now continues in. */
+  onOpened: (t: TerminalSession) => void
 }) {
   const [limits, setLimits] = useState<ProfileLimits[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -122,13 +125,12 @@ export function OpenInProfileModal({
       setBusy(target)
       setError(null)
       try {
-        const r = await api.history.openInProfile(source, target, session.id)
-        if (r.ok) {
-          toast({ kind: 'info', title: `Continuing in ${target}`, desc: r.output })
-          onClose()
-        } else {
-          setError(r.error || r.output)
-        }
+        const t = await api.history.openInProfile(source, target, session.id)
+        toast({ kind: 'info', title: `Continuing in ${target}`, desc: t.cwd })
+        onClose()
+        onOpened(t)
+      } catch (e) {
+        setError(String(e))
       } finally {
         setBusy(null)
       }

@@ -489,9 +489,8 @@ func TestOpenInProfileRefusals(t *testing.T) {
 		{name, name, id, "already in profile"},
 		{name, "labs", id, "has no session"},
 	} {
-		r := h.OpenInProfile(c.source, c.target, c.id)
-		if r.OK || !strings.Contains(r.Error, c.want) {
-			t.Errorf("OpenInProfile(%q, %q, %q) = %+v, want %q", c.source, c.target, c.id, r, c.want)
+		if _, err := h.OpenInProfile(c.source, c.target, c.id); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("OpenInProfile(%q, %q, %q) = %v, want %q", c.source, c.target, c.id, err, c.want)
 		}
 	}
 }
@@ -532,9 +531,8 @@ func TestOpenInProfilePortsThenResumesInTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := h.OpenInProfile(name, "labs", id)
-	if r.OK || r.Error != "that session's directory no longer exists: "+gone {
-		t.Fatalf("OpenInProfile = %+v, want Resume's missing-directory refusal from the target", r)
+	if _, err := h.OpenInProfile(name, "labs", id); err == nil || err.Error() != "that session's directory no longer exists: "+gone {
+		t.Fatalf("OpenInProfile = %v, want Resume's missing-directory refusal from the target", err)
 	}
 	if _, err := os.Stat(filepath.Join(labs, "projects", filepath.FromSlash(rel))); err != nil {
 		t.Errorf("the transcript was not copied: %v", err)
@@ -557,7 +555,7 @@ func TestOpenInProfilePortsThenResumesInTarget(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(labs, "projects", filepath.FromSlash(rel)), []byte(body+"{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if r := h.OpenInProfile(name, "labs", id); r.OK || !strings.Contains(r.Error, "different content") {
-		t.Errorf("port over a diverged copy = %+v", r)
+	if _, err := h.OpenInProfile(name, "labs", id); err == nil || !strings.Contains(err.Error(), "different content") {
+		t.Errorf("port over a diverged copy = %v", err)
 	}
 }

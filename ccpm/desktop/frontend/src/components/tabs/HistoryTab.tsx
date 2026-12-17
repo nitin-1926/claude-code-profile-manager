@@ -107,7 +107,9 @@ export function HistoryTab({
       onOpenInProfile={() => setHandoff(reading.session)}
     />
   )
-  const picker = <OpenInProfileModal source={profile} session={handoff} onClose={() => setHandoff(null)} />
+  const picker = (
+    <OpenInProfileModal source={profile} session={handoff} onClose={() => setHandoff(null)} onOpened={onResume} />
+  )
 
   if (error) {
     return (
