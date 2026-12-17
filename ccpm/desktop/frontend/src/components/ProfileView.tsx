@@ -8,9 +8,10 @@ import { useGuarded } from '@/lib/useGuarded'
 import { useToast } from '@/components/ui/Toast'
 import { PromptModal, ConfirmModal } from '@/components/ui/Modal'
 import { validateProfileName } from '@/lib/validate'
-import { Copy, FolderOpen, KeyRound, type LucideIcon, Pencil, Play, Trash2 } from 'lucide-react'
+import { Copy, FolderOpen, KeyRound, type LucideIcon, Pencil, Play, Trash2, Upload } from 'lucide-react'
 import { OverviewTab } from './tabs/OverviewTab'
 import { CascadeTab } from './tabs/CascadeTab'
+import { CompareTab } from './tabs/CompareTab'
 import { UsageTab } from './tabs/UsageTab'
 import { HistoryTab } from './tabs/HistoryTab'
 import { HealthTab } from './tabs/HealthTab'
@@ -19,10 +20,12 @@ import { McpPluginsTab } from './tabs/McpPluginsTab'
 import { PermissionsTab } from './tabs/PermissionsTab'
 import { SettingsTab } from './tabs/SettingsTab'
 import { ErrorBoundary } from './ui/ErrorBoundary'
+import { ExportModal } from './BundleDialogs'
 
 const TABS = [
   { id: 'Overview', enabled: true },
   { id: 'Cascade', enabled: true },
+  { id: 'Compare', enabled: true },
   { id: 'Assets', enabled: true },
   { id: 'MCP & Plugins', enabled: true },
   { id: 'Permissions', enabled: true },
@@ -33,7 +36,7 @@ const TABS = [
   { id: 'Health', enabled: true },
 ] as const
 
-type Dialog = null | 'clone' | 'rename' | 'delete'
+type Dialog = null | 'clone' | 'rename' | 'delete' | 'export'
 
 // Lazy: xterm is most of the bundle and only this tab needs it.
 const TerminalTab = lazy(() => import('./tabs/TerminalTab').then((m) => ({ default: m.TerminalTab })))
@@ -124,6 +127,7 @@ export function ProfileView({
               disabled={starting}
             />
             <ActionButton icon={Copy} label="Clone" title="Clone this profile" onClick={() => setDialog('clone')} />
+            <IconButton icon={Upload} title="Export profile to a shareable bundle" onClick={() => setDialog('export')} />
             <IconButton icon={FolderOpen} title="Open profile folder" onClick={openFolder} />
             <IconButton icon={Pencil} title="Rename profile" onClick={() => setDialog('rename')} />
             <IconButton icon={Trash2} title="Delete profile" danger onClick={() => setDialog('delete')} />
@@ -176,6 +180,7 @@ export function ProfileView({
         <ErrorBoundary key={profile.name} resetKey={`${profile.name}:${tab}:${refreshKey}`}>
           {tab === 'Overview' && <OverviewTab profile={profile} />}
           {tab === 'Cascade' && <CascadeTab profile={profile.name} />}
+          {tab === 'Compare' && <CompareTab profile={profile.name} names={names} />}
           {tab === 'Assets' && <AssetsTab profile={profile.name} onMutated={onMutated} />}
           {tab === 'MCP & Plugins' && <McpPluginsTab profile={profile.name} onMutated={onMutated} />}
           {tab === 'Permissions' && <PermissionsTab profile={profile.name} onMutated={onMutated} />}
@@ -218,6 +223,7 @@ export function ProfileView({
           await mutateAndSelect('Rename', () => api.mutate.rename(profile.name, next), next)
         }}
       />
+      <ExportModal open={dialog === 'export'} profile={profile.name} onClose={() => setDialog(null)} />
       <ConfirmModal
         open={dialog === 'delete'}
         title={`Delete "${profile.name}"`}
