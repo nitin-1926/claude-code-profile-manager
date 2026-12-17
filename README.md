@@ -131,7 +131,7 @@ Configure it in the **Usage notch** section of the **Settings** tab: a switch to
 
 ### Menu bar and Dock (macOS)
 
-The app adds an icon to your menu bar, listing every profile with its 5-hour and 7-day usage when known. Click a profile to run it in a new Terminal window without opening the app. **Show Window** brings the app back, even after you closed its window, and **Quit** quits it. Turn the icon off with **Show in menu bar** in the **Menu bar and Dock** section of the **Settings** tab.
+The app adds an icon to your menu bar, listing every profile with its 5-hour and 7-day usage when known. Click a profile to start it in a terminal inside the app, which comes forward on that profile's Terminal tab. **Show Window** brings the app back, even after you closed its window, and **Quit** quits it. Turn the icon off with **Show in menu bar** in the **Menu bar and Dock** section of the **Settings** tab.
 
 The same section has an optional **Dock meter**, off by default: a bar over the Dock icon that drains as you use up a limit window, coloured on the notch's thresholds. It follows the notch's main ring (5-hour or weekly), for your default profile, or the first profile enabled on the notch with a reading when the default has none. With no reading the Dock shows the plain icon.
 
