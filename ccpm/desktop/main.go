@@ -17,9 +17,11 @@ var assets embed.FS
 
 func main() {
 	updater := services.NewUpdater()
-	app := NewApp(updater)
+	terminal := services.NewTerminal()
+	app := NewApp(updater, terminal)
 	profiles := services.NewProfiles()
 	cascade := services.NewCascade()
+	compare := services.NewCompare()
 	usage := services.NewUsage()
 	health := services.NewHealth()
 	mutate := services.NewMutate()
@@ -32,6 +34,7 @@ func main() {
 	// after each write removes the only way the two can drift apart.
 	prefs.OnChange = app.applyRailPrefs
 	history := services.NewHistory()
+	history.Terminal = terminal
 	statusline := services.NewStatusLine()
 
 	err := wails.Run(&options.App{
@@ -70,6 +73,7 @@ func main() {
 			app,
 			profiles,
 			cascade,
+			compare,
 			usage,
 			health,
 			mutate,
@@ -80,6 +84,7 @@ func main() {
 			history,
 			statusline,
 			updater,
+			terminal,
 		},
 	})
 

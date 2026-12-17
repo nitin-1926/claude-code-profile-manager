@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"time"
 
 	"context"
@@ -24,15 +25,21 @@ type App struct {
 	// are measured against them for depth and the skip list.
 	watchRoots []string
 	updater    *services.Updater
+	terminal   *services.TerminalService
 	rail       *rail.Controller
-	tray       *rail.Tray
-	dock       *rail.DockTile
+	alerts     *services.Alerts
+	// notifyErr is why this process cannot post notifications at all. Set once
+	// in startup, before anything that reads it.
+	notifyErr error
+	tray      *rail.Tray
+	dock      *rail.DockTile
 }
 
 // NewApp creates a new App application struct
-func NewApp(updater *services.Updater) *App {
-	a := &App{updater: updater, rail: rail.New(), dock: rail.NewDockTile()}
+func NewApp(updater *services.Updater, terminal *services.TerminalService) *App {
+	a := &App{updater: updater, terminal: terminal, rail: rail.New(), dock: rail.NewDockTile()}
 	a.tray = rail.NewTray(a.runProfile, a.showWindow)
+	a.alerts = services.NewAlerts(a.postNotification)
 	return a
 }
 
@@ -41,6 +48,10 @@ func NewApp(updater *services.Updater) *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.updater.Ctx = ctx
+	a.terminal.Ctx = ctx
+	// Wails' own channel table is created here, so the other notification calls
+	// must not run if this failed: it refuses a process with no bundle identifier.
+	a.notifyErr = runtime.InitializeNotifications(ctx)
 	a.startWatcher()
 	a.startRail()
 }
@@ -118,6 +129,48 @@ func (a *App) applyRailPrefs() {
 		meter = rail.BuildDockMeter(shown, preferred, prefs.RailMain, time.Now())
 	}
 	a.dock.Set(meter)
+
+	// Here because this already runs on every file change and on the minute tick,
+	// the two things alerts need. Last, so a transcript read never delays a redraw.
+	a.alerts.Check(prefs, time.Now())
+}
+
+// RequestNotificationPermission asks macOS to let CCPM post notifications. macOS
+// only shows its sheet while the answer is undecided, so this is safe to repeat,
+// and it may wait a long time on a person, which bound methods can afford. False
+// means notifications are off for this app, which settings tells the user.
+func (a *App) RequestNotificationPermission() bool {
+	if a.notifyErr != nil {
+		return false
+	}
+	granted, err := runtime.RequestNotificationAuthorization(a.ctx)
+	return err == nil && granted
+}
+
+// postNotification is the app's one delivery path. It goes through Wails'
+// UNUserNotificationCenter wrapper rather than `osascript display notification`:
+// `wails build` ad-hoc signs the bundle precisely so this works, whereas osascript
+// posts as Script Editor, whose notifications stay silently off until someone
+// enables them for an app they never opened.
+//
+// Detached because the permission call can wait on a person. A denied or failed
+// post is a quiet no-op: the user opted out, and nothing here can fix it.
+func (a *App) postNotification(title, body string) {
+	go func() {
+		if !a.RequestNotificationPermission() {
+			return
+		}
+		// A fresh identifier each time: macOS can silently drop a reused one.
+		err := runtime.SendNotification(a.ctx, runtime.NotificationOptions{
+			ID:    fmt.Sprintf("ccpm-%d", time.Now().UnixNano()),
+			Title: title,
+			Body:  body,
+		})
+		if err != nil {
+			runtime.LogWarningf(a.ctx, "notification not delivered: %v", err)
+		}
+	}()
+
 }
 
 // runProfile starts a session for a menu bar click. It is the one place the
@@ -158,8 +211,12 @@ func (a *App) onSecondInstanceLaunch(_ options.SecondInstanceData) {
 	a.showWindow()
 }
 
-// shutdown tears the watcher down cleanly.
+// shutdown tears the watcher down cleanly and ends every embedded terminal,
+// so quitting leaves no claude process behind.
 func (a *App) shutdown(_ context.Context) {
+	if a.terminal != nil {
+		a.terminal.CloseAll()
+	}
 	if a.watcher != nil {
 		_ = a.watcher.Close()
 	}
@@ -181,6 +238,34 @@ func (a *App) PickDirectory() string {
 		return ""
 	}
 	return dir
+}
+
+// PickExportPath opens a native save dialog for a profile bundle and returns
+// the chosen path (empty if cancelled).
+func (a *App) PickExportPath(profile string) string {
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Export profile bundle",
+		DefaultFilename: profile + ".ccpm.tar.gz",
+	})
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
+// PickBundle opens a native file picker for a profile bundle to import and
+// returns the chosen path (empty if cancelled).
+func (a *App) PickBundle() string {
+	// "gz", not "tar.gz": macOS matches a filter against the last extension
+	// only, so a "tar.gz" filter would grey out every bundle.
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   "Import a profile bundle",
+		Filters: []runtime.FileFilter{{DisplayName: "ccpm bundle (*.tar.gz, *.tgz)", Pattern: "*.gz;*.tgz"}},
+	})
+	if err != nil {
+		return ""
+	}
+	return path
 }
 
 // notchVisibility maps the stored preferences onto the notch's tri-state. The

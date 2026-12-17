@@ -87,6 +87,7 @@ Release notes live on the docs site: **[ccpm.nitingupta.xyz/changelog](https://c
 
 - **Parallel sessions**: run different Claude Code accounts side-by-side, fully isolated.
 - **OAuth + API key** per profile, with credentials in the OS keychain.
+- **Provider presets**: `ccpm add <name> --preset <id>` runs a profile on Ollama, OpenRouter, DeepSeek, Z.ai, Kimi or DeepInfra with that provider's own key.
 - **Per-profile assets**: skills, agents, commands, rules, hooks, plugins, MCP servers, and settings install globally, per-profile, or per-project.
 - **MCP transports**: stdio, HTTP, and SSE. Remote MCPs authenticate via `ccpm mcp auth` so OAuth tokens land in the right profile.
 - **Permissions and hooks** without hand-editing JSON.
@@ -100,7 +101,7 @@ Release notes live on the docs site: **[ccpm.nitingupta.xyz/changelog](https://c
 
 A native desktop GUI for managing profiles lives in [`ccpm/desktop/`](ccpm/desktop). It's built with [Wails](https://wails.io) (Go + native webview) in the same module as the CLI — so it reuses ccpm's own engine for reads and shells out to the `ccpm` CLI for writes (same locking, keychain, and validation). Local-first, no signup.
 
-It gives you a left sidebar of profiles and, per profile, tabs for **Overview**, **Cascade** (the effective host→global→profile config with provenance badges and shadow/override hints), **Assets**, **MCP & Plugins**, **Permissions** (rules, mode, env), **Settings** (settings JSON, the status line layout, and the usage notch), **Usage** (an amber token-usage dashboard mirroring `ccpm usage`), **History** (browse, read and search this profile's past sessions), and **Health** (`ccpm doctor`). Clone / rename / delete / open / run profiles from the toolbar; the view auto-refreshes when the CLI changes things underneath it. Creating a profile or importing `~/.claude` opens a Terminal running the `ccpm add` wizard (in-GUI sign-in is on the roadmap).
+It gives you a left sidebar of profiles and, per profile, tabs for **Overview**, **Cascade** (the effective host→global→profile config with provenance badges and shadow/override hints), **Compare** (this profile side by side with any other: skills, agents, commands, rules, hooks, MCP servers, plugins, permissions, env and settings, each with where it comes from), **Assets**, **MCP & Plugins**, **Permissions** (rules, mode, env), **Settings** (settings JSON, the status line layout, the usage notch, and notifications), **Usage** (every profile's plan limits side by side, and an amber token-usage dashboard mirroring `ccpm usage`), **History** (browse, read and search this profile's past sessions, and resume one), **Terminal** (a real terminal inside the app where Run and Resume open Claude Code sessions, and continue one in another profile with "Open in profile…"), and **Health** (`ccpm doctor`). Clone / rename / delete / open / run profiles from the toolbar; the view auto-refreshes when the CLI changes things underneath it. Creating a profile or importing `~/.claude` opens a Terminal running the `ccpm add` wizard (in-GUI sign-in is on the roadmap).
 
 <p align="center">
   <img src="docs/public/screenshots/overview.png" alt="CCPM Desktop — profile overview" width="860">
@@ -134,6 +135,13 @@ The app adds an icon to your menu bar, listing every profile with its 5-hour and
 
 The same section has an optional **Dock meter**, off by default: a bar over the Dock icon that drains as you use up a limit window, coloured on the notch's thresholds. It follows the notch's main ring (5-hour or weekly), for your default profile, or the first profile enabled on the notch with a reading when the default has none. With no reading the Dock shows the plain icon.
 
+### Notifications (macOS)
+
+Two opt-in notifications, in the **Notifications** section of the **Settings** tab. Both are off until you turn them on, and macOS asks for permission the first time. They post while CCPM is running.
+
+- **Session ended** shows the profile with its tokens and estimated cost: `work session ended: 1.2M tokens, about $3.40 at API rates`. It turns on usage tracking, since the `SessionEnd` hook is what reports the ending, and covers sessions started after that with `ccpm run`. `/clear` and `/resume` keep you in the same Claude Code, so they do not count.
+- **Limit alerts** watch each profile's 5-hour and 7-day windows at a warning level you choose (80% by default), at 100%, and when a window renews: `work is at 80% of its 5-hour limit, renews 15:45`. Each crossing alerts once. Alerts read the same cached numbers as the notch, so they need no network call and they never switch accounts for you.
+
 ### Install (macOS)
 
 One line in Terminal. It picks the build for your chip, verifies its checksum and puts **CCPM** in **Applications**, ready to open:
@@ -165,6 +173,8 @@ make desktop-dev   # hot-reload dev window
 | Command                       | Description                                                                              |
 | ----------------------------- | ---------------------------------------------------------------------------------------- |
 | `ccpm add <name>`             | Create a new profile (interactive: import wizard + OAuth or API key)                     |
+| `ccpm add <name> --preset <id>` | Create a profile on a third-party provider (see [Provider presets](#provider-presets)) |
+| `ccpm preset list`            | List the provider presets                                                                |
 | `ccpm run <name> [...]`       | Launch Claude Code with a profile. Unknown flags forward to claude.                      |
 | `ccpm use <name>`             | Set the profile for the current shell session (requires `ccpm shell-init`)               |
 | `ccpm list` / `ls`            | List profiles with auth status (`--json` for machine-readable output)                    |
@@ -180,7 +190,7 @@ make desktop-dev   # hot-reload dev window
 | `ccpm sync`                   | Re-apply global installs into one or all profiles (`--dry-run` to preview)               |
 | `ccpm doctor`                 | Health check: env, auth, drift, symlinks, cascade (`--fix` prunes dangling symlinks)     |
 | `ccpm consolidate`            | Audit (and optionally `--fix`) asset drift across host, share, and profile scopes        |
-| `ccpm export <name>`          | Export a profile to a portable `.tar.gz` (credentials excluded by default)               |
+| `ccpm export <name>`          | Export a profile to a shareable `.tar.gz` (credentials and secret values left out)       |
 | `ccpm import-bundle <file>`   | Restore a profile from an export bundle                                                  |
 | `ccpm shell-init`             | Print the shell hook (auto-detects zsh / bash / fish / powershell)                       |
 | `ccpm completion <shell>`     | Generate a shell completion script (bash / zsh / fish / powershell)                      |
@@ -192,6 +202,33 @@ make desktop-dev   # hot-reload dev window
 Every command also accepts the global `--log-level debug|info|warn|error` flag (default `warn`); `debug` traces cascade adoption and lock activity to stderr.
 
 `ccpm run` intercepts five flags before forwarding to claude: `--ccpm-env KEY=VAL` (one-shot env override, repeatable), `--no-auto-adopt` (skip the host-asset cascade scan for this launch), `--no-statusline` (skip injecting the default status line for this launch), `--help`, `--version`. Use `--` to forward `--help` or `--version` to claude.
+
+### Provider presets
+
+A preset creates a profile that runs Claude Code against another provider. It carries the provider's base URL plus the provider's own API key, kept in your OS keychain. There is no proxy, and no Pro or Max login is involved.
+
+```bash
+ccpm preset list
+ccpm add router --preset openrouter          # prompts for the key
+printf '%s\n' "$KEY" | ccpm add router --preset openrouter   # scripted
+ccpm run router
+```
+
+| Id             | Provider                                                                                | Notes                                                 |
+| -------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `ollama`       | [Ollama (local)](https://docs.ollama.com/integrations/claude-code)                      | No key. Choose a model: `ccpm run <name> --model <m>` |
+| `ollama-cloud` | [Ollama Cloud](https://docs.ollama.com/integrations/claude-code)                        | Choose a model: `ccpm run <name> --model <m>`         |
+| `openrouter`   | [OpenRouter](https://openrouter.ai/docs/guides/coding-agents/claude-code-integration)   | Guaranteed by OpenRouter on Anthropic's own provider  |
+| `deepseek`     | [DeepSeek](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code)    | Maps Claude model names on its side                   |
+| `zai`          | [Z.ai GLM](https://docs.z.ai/devpack/tool/claude)                                       | GLM Coding Plan key                                   |
+| `kimi`         | [Moonshot Kimi](https://platform.kimi.ai/docs/guide/claude-code-kimi)                   | Ships the model settings from Kimi's page             |
+| `deepinfra`    | [DeepInfra](https://docs.deepinfra.com/integrations/anthropic)                          | Ships DeepInfra's recommended models                  |
+
+Each provider's compatibility is its own claim, and some Claude Code features may behave differently; its page is the reference. You pay that provider, under its terms.
+
+A provider profile launches with its own endpoint and key whatever your shell or `~/.claude/settings.json` holds. Change a model or endpoint with `ccpm env set` (for example `ccpm env set ANTHROPIC_MODEL=<model> --profile <name>`), and the key with `ccpm auth refresh`.
+
+Launch these profiles with `ccpm run`. `ccpm set-default` and `ccpm use` refuse them: a machine default would route every profile through the provider, and `ccpm use` can't carry the key. The desktop app's new-profile dialog offers the same presets. Its Usage tab shows cost as unknown for these profiles, because Anthropic's prices say nothing about another endpoint.
 
 ### Assets: skills, agents, commands, rules
 
@@ -286,7 +323,7 @@ Trust decides what ccpm's own view (`ccpm settings show`, the desktop app) takes
 | `ccpm env list --profile <p>`                          | List persisted env vars              |
 | `ccpm run <p> --ccpm-env KEY=VALUE` (repeatable)       | One-shot env override at launch time |
 
-`CLAUDE_CONFIG_DIR` and `ANTHROPIC_API_KEY` are reserved: ccpm always computes them and they cannot be set via `ccpm env`. Use `--ccpm-env` for a one-shot override.
+`CLAUDE_CONFIG_DIR` and `ANTHROPIC_API_KEY` are reserved: ccpm always computes them and they cannot be set via `ccpm env`. On a [provider preset](#provider-presets) profile, so is `ANTHROPIC_AUTH_TOKEN`. Use `--ccpm-env` for a one-shot override.
 
 ### Sessions
 
@@ -294,8 +331,11 @@ Trust decides what ccpm's own view (`ccpm settings show`, the desktop app) takes
 | ------------------------------------ | -------------------------------------------------------------------------- |
 | `ccpm sessions list <profile>`       | Sessions scoped to the current working directory, most recently active first (`--limit N`, `--json`) |
 | `ccpm sessions list <profile> --all` | Sessions from every project the profile has worked on                      |
+| `ccpm sessions port <id> --from <A> --to <B>` | Copy a session into another profile and print the command that continues it there (`--json`) |
 
 The table shows each session's LAST ACTIVE time. `--json` gives `started` (the first timestamp) and `last_active`. Subagent transcripts are not listed.
+
+`ccpm sessions port` copies, so the original stays in the source profile and the two copies continue separately. The conversation then runs under the target's account, skills, MCP servers and billing. Switching accounts starts a cold cache, so the next message re-sends the whole conversation and costs more than a normal turn. On Pro and Max, [usage credits](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans) continue past a limit on the same account and are often the better option. `/rewind` checkpoints stay behind with the source profile. Tokens already spent stay with the source: only what is added after the copy counts toward the target's usage.
 
 ### Usage
 
@@ -306,10 +346,22 @@ The table shows each session's LAST ACTIVE time. `--json` gives `started` (the f
 | `ccpm usage [profile] --plain`                           | Static report: totals, a contribution heatmap, and a per-model breakdown |
 | `ccpm usage --by-model` / `--by-project` / `--sessions`  | Swap the report body                                                     |
 | `ccpm usage --since 30d`                                 | Limit to a window: duration (`168h`), days (`30d`), or date (`2026-06-01`) |
-| `ccpm usage --all`                                       | Aggregate every profile                                                  |
+| `ccpm usage --all`                                       | Every profile, ending with their plan limits side by side                |
 | `ccpm usage --json`                                      | Machine-readable output                                                  |
 
 Any of those flags prints a static report instead of the dashboard. Each run reads only the transcript bytes added since the last one. To keep the store warm between runs, `ccpm config set usage_tracking true` injects a `SessionEnd` hook (`ccpm usage sync`) into launched profiles; `ccpm usage` is accurate without it.
+
+`ccpm usage --all` ends with each profile's plan limits, so you can see which one has headroom without leaving the one you are in:
+
+```
+⬢ Plan limits · last reading from each profile's status line, not live
+  PROFILE  5-HOUR             7-DAY                  CLOSEST  UPDATED
+  ci       unknown            unknown                unknown  unknown
+  labs     12%, renews 18:30  41%, renews Sat 09:00  7-day    2h ago
+  work     82%, renews 15:45  64%, renews Thu 11:00  5-hour   3m ago
+```
+
+These are the numbers each profile's status line last saw, not live ones, so `UPDATED` tells you how far to trust them. A profile with no reading, an API-key profile, or a window whose reset has passed shows `unknown`. With `--json`, each profile gains a `limits` object: `captured_at`, `age_seconds`, `closest`, and `windows` with `key`, `status` (`ok` or `unknown`), `used_percentage` on a 0-100 scale (above 100 on overage plans), and `resets_at` in epoch seconds, 0 when unreported.
 
 ### Import
 
@@ -324,21 +376,25 @@ Any of those flags prints a static report instead of the dashboard. Each run rea
 
 ### Backup & migrate profiles
 
-`ccpm export` bundles a profile (its skills, agents, commands, rules and hooks, its settings and MCP fragments, and plugin metadata) into a single `.tar.gz` you can copy to another machine and restore with `ccpm import-bundle`. Session history (transcripts, todos, shell snapshots) is left out unless you pass `--include-history`. `ccpm clone` duplicates a profile in place.
+`ccpm export` bundles a profile (its skills, agents, commands, rules and hooks, its settings and MCP fragments, and plugin metadata) into a single `.tar.gz` you can share with a team or copy to another machine, and restore with `ccpm import-bundle`. Secret values are stripped by default: every settings `env` value and every MCP server `env` and header value is replaced with the placeholder `__CCPM_REDACTED__`, and the key stays so the importer knows what to fill in. Session history (transcripts, todos, shell snapshots) is left out unless you pass `--include-history`. `ccpm clone` duplicates a profile in place.
 
 | Command                                            | Description                                                                              |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `ccpm export <name> [-o file.tar.gz]`              | Export a profile to a portable bundle (credentials **excluded** by default)              |
 | `ccpm export <name> --include-history`             | Include session history (may contain secrets you pasted into a session)                  |
 | `ccpm export <name> --include-credentials`         | Include credential files (sensitive, trusted same-user moves only)                       |
+| `ccpm export <name> --include-secrets`             | Keep real env and MCP header values (sensitive, your own machines only)                  |
 | `ccpm import-bundle <file.tar.gz> [--profile <p>]` | Restore a profile from a bundle (path-traversal-safe; `--profile` overrides the name)    |
 | `ccpm import-bundle <file.tar.gz> --trust-bundle`  | Restore hooks, MCP servers, command settings and env without asking (needed without a terminal) |
+| `ccpm import-bundle <file.tar.gz> --dry-run [--json]` | Show what the bundle would run and which values need filling in; restores nothing        |
 | `ccpm clone <src> <new>`                           | Duplicate a profile, copying assets, settings, and credentials                           |
 | `ccpm clone <src> <new> --no-auth`                 | Clone assets/settings only; leave the new profile unauthenticated                        |
 
 Credentials are NOT included in an export by default: OS-keychain tokens are machine-bound, and `.credentials.json` / `.claude.json` hold secrets you usually don't want in a shareable file. Use `--include-credentials` only for a trusted same-user move (e.g. a Linux machine migration). When a restored or cloned profile has no credentials, authenticate it afterward with `ccpm auth refresh <name>`.
 
-Treat a bundle from someone else as untrusted code. Before restoring, `ccpm import-bundle` lists every hook, MCP server, command-running setting and env key in it and asks you to confirm.
+Treat a bundle from someone else as untrusted code. Before restoring, `ccpm import-bundle` lists every hook, MCP server, command-running setting and env key in it and asks you to confirm. After restoring, it lists each stripped value and how to fill it in: `ccpm settings set env.<KEY> <value> --profile <name>` for settings env, and the MCP fragment file to edit for MCP env and headers. A bundle still carries your MCP servers' commands, args and URLs, so review it before sharing.
+
+The desktop app does the same from the **Export** button on a profile and the **Import** button beside **+** in the sidebar, showing the bundle's runnable items and placeholders before it imports.
 
 > **OAuth clone caveat**: a cloned OAuth profile shares the source account's tokens, so when Claude rotates the refresh token in one, the other goes stale. For a clone you'll use long-term against the same account, prefer `--no-auth` and run `ccpm auth refresh <new>` to give it its own login. API-key clones have no such caveat.
 

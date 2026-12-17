@@ -22,6 +22,77 @@ export namespace services {
 	        this.plugins = source["plugins"];
 	    }
 	}
+	export class BundlePlaceholder {
+	    file: string;
+	    project: string;
+	    server: string;
+	    field: string;
+	    key: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BundlePlaceholder(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.project = source["project"];
+	        this.server = source["server"];
+	        this.field = source["field"];
+	        this.key = source["key"];
+	    }
+	}
+	export class BundleRunnable {
+	    kind: string;
+	    source: string;
+	    detail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BundleRunnable(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.source = source["source"];
+	        this.detail = source["detail"];
+	    }
+	}
+	export class BundlePreview {
+	    name: string;
+	    runnables: BundleRunnable[];
+	    placeholders: BundlePlaceholder[];
+	
+	    static createFrom(source: any = {}) {
+	        return new BundlePreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.runnables = this.convertValues(source["runnables"], BundleRunnable);
+	        this.placeholders = this.convertValues(source["placeholders"], BundlePlaceholder);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class CascadeSetting {
 	    key: string;
 	    layer: string;
@@ -116,6 +187,101 @@ export namespace services {
 	        this.ccpmPath = source["ccpmPath"];
 	    }
 	}
+	export class CompareRow {
+	    name: string;
+	    status: string;
+	    left: string;
+	    leftLayer: string;
+	    right: string;
+	    rightLayer: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CompareRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.status = source["status"];
+	        this.left = source["left"];
+	        this.leftLayer = source["leftLayer"];
+	        this.right = source["right"];
+	        this.rightLayer = source["rightLayer"];
+	    }
+	}
+	export class CompareCategory {
+	    id: string;
+	    label: string;
+	    secret: boolean;
+	    rows: CompareRow[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CompareCategory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.secret = source["secret"];
+	        this.rows = this.convertValues(source["rows"], CompareRow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class Comparison {
+	    left: string;
+	    right: string;
+	    message: string;
+	    categories: CompareCategory[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Comparison(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.left = source["left"];
+	        this.right = source["right"];
+	        this.message = source["message"];
+	        this.categories = this.convertValues(source["categories"], CompareCategory);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class DesktopPrefs {
 	    railOn: boolean;
 	    railMode: string;
@@ -126,6 +292,9 @@ export namespace services {
 	    trayOn: boolean;
 	    dockMeter: boolean;
 	    theme: string;
+	    notifySessionEnd: boolean;
+	    limitAlerts: boolean;
+	    limitAlertThreshold: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopPrefs(source);
@@ -142,6 +311,9 @@ export namespace services {
 	        this.trayOn = source["trayOn"];
 	        this.dockMeter = source["dockMeter"];
 	        this.theme = source["theme"];
+	        this.notifySessionEnd = source["notifySessionEnd"];
+	        this.limitAlerts = source["limitAlerts"];
+	        this.limitAlertThreshold = source["limitAlertThreshold"];
 	    }
 	}
 	export class McpView {
@@ -360,6 +532,7 @@ export namespace services {
 	    label: string;
 	    usedPercentage: number;
 	    resetsAt: number;
+	    expired: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new LimitWindowDTO(source);
@@ -371,15 +544,37 @@ export namespace services {
 	        this.label = source["label"];
 	        this.usedPercentage = source["usedPercentage"];
 	        this.resetsAt = source["resetsAt"];
+	        this.expired = source["expired"];
 	    }
 	}
 	
 	
 	
+	export class Preset {
+	    id: string;
+	    label: string;
+	    description: string;
+	    sourceUrl: string;
+	    keyRequired: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Preset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.description = source["description"];
+	        this.sourceUrl = source["sourceUrl"];
+	        this.keyRequired = source["keyRequired"];
+	    }
+	}
 	export class Profile {
 	    name: string;
 	    dir: string;
 	    authMethod: string;
+	    preset: string;
 	    createdAt: string;
 	    lastUsed: string;
 	    isDefault: boolean;
@@ -394,6 +589,7 @@ export namespace services {
 	        this.name = source["name"];
 	        this.dir = source["dir"];
 	        this.authMethod = source["authMethod"];
+	        this.preset = source["preset"];
 	        this.createdAt = source["createdAt"];
 	        this.lastUsed = source["lastUsed"];
 	        this.isDefault = source["isDefault"];
@@ -426,6 +622,7 @@ export namespace services {
 	    reason: string;
 	    capturedAt: number;
 	    windows: LimitWindowDTO[];
+	    closest: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProfileLimits(source);
@@ -440,6 +637,7 @@ export namespace services {
 	        this.reason = source["reason"];
 	        this.capturedAt = source["capturedAt"];
 	        this.windows = this.convertValues(source["windows"], LimitWindowDTO);
+	        this.closest = source["closest"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -526,6 +724,63 @@ export namespace services {
 	        this.segments = this.convertValues(source["segments"], StatusLineSegment);
 	        this.layout = this.convertValues(source["layout"], StatusLineBuckets);
 	        this.global = this.convertValues(source["global"], StatusLineBuckets);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class TerminalSession {
+	    id: string;
+	    profile: string;
+	    cwd: string;
+	    title: string;
+	    running: boolean;
+	    exitCode: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TerminalSession(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.profile = source["profile"];
+	        this.cwd = source["cwd"];
+	        this.title = source["title"];
+	        this.running = source["running"];
+	        this.exitCode = source["exitCode"];
+	    }
+	}
+	export class TerminalAttach {
+	    session: TerminalSession;
+	    data: string;
+	    seq: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TerminalAttach(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.session = this.convertValues(source["session"], TerminalSession);
+	        this.data = source["data"];
+	        this.seq = source["seq"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -654,6 +909,7 @@ export namespace services {
 	    totals: UsageTokens;
 	    messages: number;
 	    cost: number;
+	    costUnknown: boolean;
 	    byDay: UsageDay[];
 	    byModel: UsageNamed[];
 	    byProject: UsageNamed[];
@@ -671,6 +927,7 @@ export namespace services {
 	        this.totals = this.convertValues(source["totals"], UsageTokens);
 	        this.messages = source["messages"];
 	        this.cost = source["cost"];
+	        this.costUnknown = source["costUnknown"];
 	        this.byDay = this.convertValues(source["byDay"], UsageDay);
 	        this.byModel = this.convertValues(source["byModel"], UsageNamed);
 	        this.byProject = this.convertValues(source["byProject"], UsageNamed);

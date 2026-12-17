@@ -95,6 +95,25 @@ func TestDetailsNoNullArrays(t *testing.T) {
 	}
 }
 
+// The import trust preview maps both lists; a CLI that prints null for one,
+// or fails outright, must still hand the frontend arrays.
+func TestBundlePreviewNoNullArrays(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fakeCCPM(t, `echo '{"name":"x","runnables":null,"placeholders":null}'`)
+	p, err := NewMutate().PreviewBundle("/tmp/x.ccpm.tar.gz")
+	if err != nil {
+		t.Fatalf("PreviewBundle: %v", err)
+	}
+	assertNoNullArrays(t, p, "runnables", "placeholders")
+
+	fakeCCPM(t, `echo 'Error: reading gzip: invalid header' >&2; exit 1`)
+	p, err = NewMutate().PreviewBundle("/tmp/x.ccpm.tar.gz")
+	if err == nil || !strings.Contains(err.Error(), "invalid header") {
+		t.Errorf("PreviewBundle on a CLI failure: error = %v, want the CLI's message", err)
+	}
+	assertNoNullArrays(t, p, "runnables", "placeholders")
+}
+
 func TestUsageNoNullArrays(t *testing.T) {
 	name := syntheticProfile(t)
 	for _, win := range []string{"all", "7d", "30d"} {
@@ -103,6 +122,19 @@ func TestUsageNoNullArrays(t *testing.T) {
 			t.Fatalf("Usage.Get(%s): %v", win, err)
 		}
 		assertNoNullArrays(t, u, "byDay", "byModel", "byProject", "sessions")
+	}
+}
+
+func TestPresetsNoNullArrays(t *testing.T) {
+	got := NewProfiles().Presets()
+	assertNoNullArrays(t, map[string]any{"presets": got}, "presets")
+	if len(got) == 0 {
+		t.Fatal("no presets offered")
+	}
+	for _, p := range got {
+		if p.ID == "" || p.Label == "" || p.SourceURL == "" {
+			t.Errorf("incomplete preset: %+v", p)
+		}
 	}
 }
 
@@ -130,6 +162,18 @@ func TestCascadeNoNullArrays(t *testing.T) {
 		t.Fatalf("Cascade.Get: %v", err)
 	}
 	assertNoNullArrays(t, c, "assets", "settings")
+}
+
+func TestCompareNoNullArrays(t *testing.T) {
+	name := syntheticProfile(t)
+	c, err := NewCompare().Compare(name, name)
+	if err != nil {
+		t.Fatalf("Compare: %v", err)
+	}
+	assertNoNullArrays(t, c, "categories", "rows")
+	if len(c.Categories) == 0 {
+		t.Error("Compare of a known profile returned no categories")
+	}
 }
 
 func TestSettingsReturnsSlice(t *testing.T) {
@@ -162,6 +206,15 @@ func TestUnknownProfileSafe(t *testing.T) {
 		t.Fatalf("Cascade.Get(ghost): %v", err)
 	}
 	assertNoNullArrays(t, c, "assets", "settings")
+
+	cmp, err := NewCompare().Compare(ghost, ghost)
+	if err != nil {
+		t.Fatalf("Compare(ghost): %v", err)
+	}
+	assertNoNullArrays(t, cmp, "categories")
+	if cmp.Message == "" {
+		t.Error("Compare(ghost) must say why nothing was compared")
+	}
 
 	u, err := NewUsage().Get(ghost, "all")
 	if err != nil {
@@ -196,6 +249,16 @@ func TestUnknownProfileSafe(t *testing.T) {
 	assertNoNullArrays(t, sl, "segments", "row1", "row2", "off")
 	if sl.HasOverride {
 		t.Error("a profile that does not exist cannot have a status line override")
+	}
+}
+
+func TestTerminalNoNullArrays(t *testing.T) {
+	b, err := json.Marshal(NewTerminal().List())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "[]" {
+		t.Errorf("an empty session list marshalled to %s, want []", b)
 	}
 }
 
