@@ -20,7 +20,7 @@ export interface Profile {
   counts: AssetCounts
 }
 
-export type Layer = 'host' | 'global' | 'profile'
+export type Layer = 'host' | 'global' | 'profile' | 'managed'
 
 export interface CascadeAsset {
   kind: string
@@ -42,6 +42,34 @@ export interface Cascade {
   profile: string
   assets: CascadeAsset[]
   settings: CascadeSetting[]
+}
+
+export type CompareStatus = 'same' | 'changed' | 'only-left' | 'only-right'
+
+// One name in one category, side by side. An absent side has value '' and layer ''.
+export interface CompareRow {
+  name: string
+  status: CompareStatus
+  left: string
+  leftLayer: Layer | ''
+  right: string
+  rightLayer: Layer | ''
+}
+
+export interface CompareCategory {
+  id: string
+  label: string
+  // Values are secrets (env vars): mask until the user reveals them.
+  secret: boolean
+  rows: CompareRow[]
+}
+
+export interface Comparison {
+  left: string
+  right: string
+  // Non-empty when nothing could be compared (an unknown profile).
+  message: string
+  categories: CompareCategory[]
 }
 
 export interface UsageTokens {
@@ -110,6 +138,29 @@ export interface CmdResult {
   output: string
   error: string
   ccpmPath: string
+}
+
+/** One item an import bundle would run, or that changes where Claude Code connects. */
+export interface BundleRunnable {
+  kind: 'hook' | 'command' | 'env' | 'mcp'
+  source: string
+  detail: string
+}
+
+/** A value the exporter stripped: settings env (server '') or an MCP server's env/header. */
+export interface BundlePlaceholder {
+  file: string
+  project: string
+  server: string
+  field: string
+  key: string
+}
+
+/** `ccpm import-bundle --dry-run --json`: the trust preview before importing. */
+export interface BundlePreview {
+  name: string
+  runnables: BundleRunnable[]
+  placeholders: BundlePlaceholder[]
 }
 
 export interface PermissionView {
@@ -350,4 +401,31 @@ export interface StatusLineConfig {
   /** The global default it would fall back to, so the UI can switch scope
    *  without a second round trip. */
   global: StatusLineBuckets
+}
+
+// --- Terminal ------------------------------------------------------------
+// Mirrors ccpm/desktop/services/terminal.go.
+
+export interface TerminalSession {
+  id: string
+  profile: string
+  cwd: string
+  title: string
+  running: boolean
+  /** Meaningful once running is false; -1 means a signal ended it. */
+  exitCode: number
+}
+
+export interface TerminalAttach {
+  session: TerminalSession
+  /** Buffered scrollback, base64 (a PTY read can split a UTF-8 sequence). */
+  data: string
+  /** Byte count `data` ends at; live chunks with seq <= this are already in it. */
+  seq: number
+}
+
+/** Payload of the terminal:data:<id> event. */
+export interface TerminalChunk {
+  data: string
+  seq: number
 }

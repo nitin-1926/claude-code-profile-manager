@@ -22,6 +22,77 @@ export namespace services {
 	        this.plugins = source["plugins"];
 	    }
 	}
+	export class BundlePlaceholder {
+	    file: string;
+	    project: string;
+	    server: string;
+	    field: string;
+	    key: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BundlePlaceholder(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.project = source["project"];
+	        this.server = source["server"];
+	        this.field = source["field"];
+	        this.key = source["key"];
+	    }
+	}
+	export class BundleRunnable {
+	    kind: string;
+	    source: string;
+	    detail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BundleRunnable(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.source = source["source"];
+	        this.detail = source["detail"];
+	    }
+	}
+	export class BundlePreview {
+	    name: string;
+	    runnables: BundleRunnable[];
+	    placeholders: BundlePlaceholder[];
+	
+	    static createFrom(source: any = {}) {
+	        return new BundlePreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.runnables = this.convertValues(source["runnables"], BundleRunnable);
+	        this.placeholders = this.convertValues(source["placeholders"], BundlePlaceholder);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class CascadeSetting {
 	    key: string;
 	    layer: string;
@@ -115,6 +186,101 @@ export namespace services {
 	        this.error = source["error"];
 	        this.ccpmPath = source["ccpmPath"];
 	    }
+	}
+	export class CompareRow {
+	    name: string;
+	    status: string;
+	    left: string;
+	    leftLayer: string;
+	    right: string;
+	    rightLayer: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CompareRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.status = source["status"];
+	        this.left = source["left"];
+	        this.leftLayer = source["leftLayer"];
+	        this.right = source["right"];
+	        this.rightLayer = source["rightLayer"];
+	    }
+	}
+	export class CompareCategory {
+	    id: string;
+	    label: string;
+	    secret: boolean;
+	    rows: CompareRow[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CompareCategory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.secret = source["secret"];
+	        this.rows = this.convertValues(source["rows"], CompareRow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class Comparison {
+	    left: string;
+	    right: string;
+	    message: string;
+	    categories: CompareCategory[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Comparison(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.left = source["left"];
+	        this.right = source["right"];
+	        this.message = source["message"];
+	        this.categories = this.convertValues(source["categories"], CompareCategory);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class DesktopPrefs {
 	    railOn: boolean;
@@ -532,6 +698,63 @@ export namespace services {
 	        this.segments = this.convertValues(source["segments"], StatusLineSegment);
 	        this.layout = this.convertValues(source["layout"], StatusLineBuckets);
 	        this.global = this.convertValues(source["global"], StatusLineBuckets);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class TerminalSession {
+	    id: string;
+	    profile: string;
+	    cwd: string;
+	    title: string;
+	    running: boolean;
+	    exitCode: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TerminalSession(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.profile = source["profile"];
+	        this.cwd = source["cwd"];
+	        this.title = source["title"];
+	        this.running = source["running"];
+	        this.exitCode = source["exitCode"];
+	    }
+	}
+	export class TerminalAttach {
+	    session: TerminalSession;
+	    data: string;
+	    seq: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TerminalAttach(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.session = this.convertValues(source["session"], TerminalSession);
+	        this.data = source["data"];
+	        this.seq = source["seq"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
