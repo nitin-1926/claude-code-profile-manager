@@ -173,22 +173,22 @@ func (a *App) postNotification(title, body string) {
 
 }
 
-// runProfile starts a session for a menu bar click. It is the one place the
-// menu bar starts anything, and it waits on Terminal, so it runs off the main
-// thread (the rail package sees to that).
+// runProfile starts a session for a menu bar click: a new embedded terminal on
+// that profile, with the window brought forward onto it. It is the one place the
+// menu bar starts anything.
 func (a *App) runProfile(name string) {
-	res := services.NewMutate().Launch(name)
-	if res.Error == "" {
+	s, err := a.terminal.Start(name, "", []string{})
+	// The window may be hidden, and the terminal or the reason it failed is in it.
+	a.showWindow()
+	if err != nil {
+		_, _ = runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
+			Type:    runtime.ErrorDialog,
+			Title:   "Could not run " + name,
+			Message: err.Error(),
+		})
 		return
 	}
-	// The window may be hidden and a toast needs it, so a menu click that failed
-	// says so in a dialog rather than appearing to do nothing.
-	a.showWindow()
-	_, _ = runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
-		Type:    runtime.ErrorDialog,
-		Title:   "Could not run " + name,
-		Message: res.Error,
-	})
+	runtime.EventsEmit(a.ctx, services.TerminalOpenEvent, s)
 }
 
 // showWindow brings the one window forward from any state. Closing it does not
