@@ -332,3 +332,20 @@ func TestManagedSettingsWinAttribution(t *testing.T) {
 	}
 	t.Error("cascade has no model setting")
 }
+
+// A rule in more than one bucket shows the layer of the last one, which is the
+// bucket Claude Code enforces (deny over ask over allow).
+func TestPermissionInTwoBucketsShowsTheEnforcingLayer(t *testing.T) {
+	left, right := compareFixture(t)
+	managed := t.TempDir()
+	t.Cleanup(settingsmerge.SetManagedSettingsDirForTest(managed))
+	writeFile(t, filepath.Join(managed, "managed-settings.json"), `{"permissions":{"deny":["Bash(ls)"]}}`)
+
+	c, err := NewCompare().Compare(left, right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := rowsByKey(c)["permission/Bash(ls)"]; r.Left != "allow, deny" || r.LeftLayer != LayerManaged {
+		t.Errorf("Bash(ls) left = %q from %q, want \"allow, deny\" from managed", r.Left, r.LeftLayer)
+	}
+}
