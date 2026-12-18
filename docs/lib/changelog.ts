@@ -32,6 +32,23 @@ export type ChangelogSeries = {
 
 export const CHANGELOG: ChangelogSeries[] = [
   {
+    series: "0.9.x",
+    summary:
+      "Compare two profiles.",
+    releases: [
+      {
+        date: "2026-12-17",
+        title: "CCPM Desktop: compare two profiles",
+        categories: ["Added"],
+        bullets: [
+          "A new Compare tab puts the selected profile side by side with any other: skills, agents, commands, rules, hooks, MCP servers, plugins, permissions, env and settings. Each item shows where it comes from (profile, global, host or managed policy) and whether it is the same, different, or only on one side, so \"why does this profile behave differently?\" takes one look.",
+          "Identical rows are hidden by default and every category shows how many items differ. Assets kept as a copy in each profile are compared by content, so two identical copies up to 16 MiB and 5,000 entries count as the same. Larger copies are listed as differing, which keeps the tab fast.",
+          "Env values stay masked until you reveal them, and MCP servers are summarised without their secrets.",
+        ],
+      },
+    ],
+  },
+  {
     series: "0.7.x",
     summary:
       "Session history you can read and search, a two-row status line you choose the segments of, a usage notch for the desktop app, and one-line installers that work.",
