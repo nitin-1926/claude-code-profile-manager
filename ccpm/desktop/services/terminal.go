@@ -105,6 +105,10 @@ type termSession struct {
 	seq  int64
 }
 
+// TerminalOpenEvent asks the window to bring up a session started outside it, a
+// menu bar click, on its profile's Terminal tab.
+const TerminalOpenEvent = "terminal:open"
+
 func NewTerminal() *TerminalService {
 	t := &TerminalService{
 		sessions:   map[string]*termSession{},

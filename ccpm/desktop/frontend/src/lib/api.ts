@@ -156,6 +156,9 @@ export const api = {
       EventsOn(`terminal:exit:${id}`, cb as (...args: unknown[]) => void),
     // Fires when any session starts, exits, or closes.
     onChanged: (cb: () => void): (() => void) => EventsOn('terminal:changed', cb),
+    // A session started outside the window (a menu bar click) asking to be shown.
+    onOpen: (cb: (t: TerminalSession) => void): (() => void) =>
+      EventsOn('terminal:open', cb as (...args: unknown[]) => void),
   },
   statusline: {
     get: (profile: string) => StatusLineGet(profile) as unknown as Promise<StatusLineConfig>,

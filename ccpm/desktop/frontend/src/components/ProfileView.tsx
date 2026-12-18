@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { CmdResult, Profile, TerminalSession } from '@/types'
 import { tildePath, timeAgo } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -77,13 +77,16 @@ export function ProfileView({
     if (ok) onSelect(next)
   }
 
-  // Open in profile resumes under the target profile: a terminal lives on its
-  // own profile's tab, so switch to it.
+  // Open in profile resumes under the target profile, and a menu bar run names
+  // any profile: a terminal lives on its own profile's tab, so switch to it.
   function openTerminal(t: TerminalSession) {
     setTermFocus(t.id)
     setTab('Terminal')
     if (t.profile !== profile.name) onSelect(t.profile)
   }
+  const openRef = useRef(openTerminal)
+  openRef.current = openTerminal
+  useEffect(() => api.terminal.onOpen((t) => openRef.current(t)), [])
 
   const launch = guard(async () => {
     if (starting) return
