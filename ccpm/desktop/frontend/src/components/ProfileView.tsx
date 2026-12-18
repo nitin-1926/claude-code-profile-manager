@@ -77,9 +77,12 @@ export function ProfileView({
     if (ok) onSelect(next)
   }
 
+  // Open in profile resumes under the target profile: a terminal lives on its
+  // own profile's tab, so switch to it.
   function openTerminal(t: TerminalSession) {
     setTermFocus(t.id)
     setTab('Terminal')
+    if (t.profile !== profile.name) onSelect(t.profile)
   }
 
   const launch = guard(async () => {

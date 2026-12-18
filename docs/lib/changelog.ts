@@ -34,8 +34,19 @@ export const CHANGELOG: ChangelogSeries[] = [
   {
     series: "0.9.x",
     summary:
-      "Compare two profiles, share a profile with your team, run Claude Code inside the desktop app, and get warned before a limit.",
+      "Compare two profiles, share a profile with your team, run Claude Code inside the desktop app, get warned before a limit, and hand a session to another profile.",
     releases: [
+      {
+        date: "2026-12-17",
+        title: "Open a session in another profile",
+        categories: ["Added"],
+        bullets: [
+          "`ccpm sessions port <id> --from <A> --to <B>` copies a session into another profile and prints the exact command that continues it there. The original stays where it was, and the two copies continue separately.",
+          "The History tab has an \"Open in profile…\" action on every session and in the reader. It lists your other profiles by headroom, with their 5-hour and 7-day usage, renewal times and how old each reading is, and one click continues the session in the profile you pick. It never switches on its own.",
+          "When the profile you are in is at or near a limit, the dialog leads with that, and it states the tradeoffs up front: the cold cache on the new account, usage credits as the option that keeps you on the same account, and `/rewind` checkpoints staying behind.",
+          "Usage stays accurate across a handoff. Tokens already spent stay with the source profile, and only what is added after the copy counts toward the target.",
+        ],
+      },
       {
         date: "2026-12-17",
         title: "Limit alerts, session-end notifications, and every profile's limits at a glance",
