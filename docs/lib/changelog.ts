@@ -34,8 +34,16 @@ export const CHANGELOG: ChangelogSeries[] = [
   {
     series: "0.9.x",
     summary:
-      "Compare two profiles, share a profile with your team, run Claude Code inside the desktop app, get warned before a limit, hand a session to another profile, use other providers, and reach every profile from the menu bar.",
+      "Compare two profiles, share a profile with your team, run Claude Code inside the desktop app, get warned before a limit, hand a session to another profile, use other providers, reach every profile from the menu bar, and keep your global CLAUDE.md in every profile.",
     releases: [
+      {
+        date: "2026-12-17",
+        title: "Global CLAUDE.md in every profile",
+        categories: ["Fixed"],
+        bullets: [
+          "Every profile keeps your global `~/.claude/CLAUDE.md`. Claude Code now reads it only from inside the profile, so `ccpm run`, `ccpm sync`, `ccpm add` and `ccpm clone` give a profile with no `CLAUDE.md` of its own a one-line one that imports it. A profile's own `CLAUDE.md` stays exactly as you wrote it, and an empty one opts that profile out.",
+        ],
+      },
       {
         date: "2026-12-17",
         title: "Menu bar and Dock",

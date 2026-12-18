@@ -167,6 +167,8 @@ There is **no** ccpm-managed global settings fragment; the shared baseline is th
 
 Optional auto-adopt from `~/.claude/{skills,agents,commands,rules,hooks,plugins}` into every profile (`scope=host` in the manifest). **Profile-local always wins** over host, and a profile's own (non-symlink) skill or agent folder is never deleted to make room for a host entry of the same name (older builds could delete it). Opt out: `ccpm config set cascade_auto_adopt false` or `--no-auto-adopt` on `run` / `sync`.
 
+Global instructions: Claude Code no longer loads `~/.claude/CLAUDE.md` (or `~/.claude/rules`) on its own when `CLAUDE_CONFIG_DIR` is set, which is how every profile runs. So the same cascade gives a profile that has no `CLAUDE.md` of its own a one-line `CLAUDE.md` containing `@~/.claude/CLAUDE.md`, which imports it. A profile's existing `CLAUDE.md` is never edited (add that line to it by hand to get the global file there too), and an empty `CLAUDE.md` in a profile opts it out. Host rules files already cascade into `<profile>/rules/` like skills.
+
 ## Desktop app (CCPM Desktop)
 
 An optional native desktop GUI for managing profiles, alongside the CLI (the CLI remains the primary interface). Built with **Wails** (Go backend + native OS webview) in the same Go module, so it reuses ccpm's own engine for reads and shells out to the `ccpm` CLI for writes (same lock/keychain/atomic/validation — the GUI can't corrupt state the CLI wouldn't). Local-first, no signup.
