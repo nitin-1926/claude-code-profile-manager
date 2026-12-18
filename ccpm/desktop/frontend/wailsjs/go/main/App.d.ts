@@ -6,3 +6,5 @@ export function PickBundle():Promise<string>;
 export function PickDirectory():Promise<string>;
 
 export function PickExportPath(arg1:string):Promise<string>;
+
+export function RequestNotificationPermission():Promise<boolean>;

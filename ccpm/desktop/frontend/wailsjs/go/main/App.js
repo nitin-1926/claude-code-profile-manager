@@ -13,3 +13,7 @@ export function PickDirectory() {
 export function PickExportPath(arg1) {
   return window['go']['main']['App']['PickExportPath'](arg1);
 }
+
+export function RequestNotificationPermission() {
+  return window['go']['main']['App']['RequestNotificationPermission']();
+}
