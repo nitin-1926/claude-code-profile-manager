@@ -34,8 +34,19 @@ export const CHANGELOG: ChangelogSeries[] = [
   {
     series: "0.9.x",
     summary:
-      "Compare two profiles and share a profile with your team.",
+      "Compare two profiles, share a profile with your team, and run Claude Code inside the desktop app.",
     releases: [
+      {
+        date: "2026-12-17",
+        title: "CCPM Desktop: a terminal inside the app",
+        categories: ["Added"],
+        bullets: [
+          "A new Terminal tab runs Claude Code right inside CCPM. Run on the toolbar opens a session there, and you can open several per profile, each in its own labelled sub-tab.",
+          "Resume in History now continues a past session in that tab, in the folder it was started from, with the full conversation restored.",
+          "Sessions keep running while you switch tabs or profiles and pick up exactly where they were. Copy and paste work as usual, and Shift+Enter adds a new line in Claude Code's prompt.",
+          "Closing a session asks first and ends everything it started, and quitting the app closes every session cleanly.",
+        ],
+      },
       {
         date: "2026-12-17",
         title: "Share a profile with your team",

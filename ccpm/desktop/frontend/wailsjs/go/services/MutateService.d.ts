@@ -22,8 +22,6 @@ export function ImportInTerminal():Promise<services.CmdResult>;
 
 export function InstallPlugin(arg1:string,arg2:string):Promise<services.CmdResult>;
 
-export function Launch(arg1:string):Promise<services.CmdResult>;
-
 export function OpenFolder(arg1:string):Promise<services.CmdResult>;
 
 export function PreviewBundle(arg1:string):Promise<services.BundlePreview>;
