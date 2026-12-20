@@ -57,6 +57,12 @@ function decode(b64: string): Uint8Array {
   return out
 }
 
+/** Per session, the byte count a view has already parsed. xterm answers
+ *  terminal queries (background colour, cursor position, device attributes)
+ *  as it parses them, and a remount replays the whole scrollback, so without
+ *  this every old query would be answered again into the live session. */
+const answered = new Map<string, number>()
+
 /** The profile's embedded terminals. Sessions live in Go and survive this tab
  *  unmounting (a profile switch remounts every tab); closing one here is the
  *  only thing that ends it, short of quitting the app. */
@@ -256,9 +262,15 @@ function TerminalView({ id }: { id: string }) {
         term.write(`\r\n\x1b[2m[process exited with code ${code}]\x1b[0m\r\n`)
       }
 
+      // While true, xterm's replies to replayed queries are dropped.
+      let muted = false
+      const show = (data: Uint8Array, seq: number) =>
+        term.write(data, () => {
+          if (seq > (answered.get(id) ?? 0)) answered.set(id, seq)
+        })
       const writeChunk = (c: TerminalChunk) => {
         if (writtenSeq === null || c.seq <= writtenSeq) return
-        term.write(decode(c.data))
+        show(decode(c.data), c.seq)
         writtenSeq = c.seq
       }
       const offData = api.terminal.onData(id, (c) => {
@@ -270,7 +282,7 @@ function TerminalView({ id }: { id: string }) {
         else showExit(code)
       })
       const input = term.onData((d) => {
-        if (!exited) api.terminal.write(id, d).catch(() => undefined)
+        if (!exited && !muted) api.terminal.write(id, d).catch(() => undefined)
       })
       // Shift+Enter and Option+Enter insert a newline in Claude Code instead of
       // submitting: send ESC CR, the sequence its /terminal-setup binds. xterm
@@ -298,7 +310,20 @@ function TerminalView({ id }: { id: string }) {
         .attach(id)
         .then((a) => {
           if (disposed) return
-          term.write(decode(a.data))
+          // Replay what an earlier view already parsed with replies muted.
+          // The rest is answered: a new session's first query is still
+          // waiting, since the session starts before any view attaches.
+          const data = decode(a.data)
+          const start = a.seq - data.length
+          const seen = Math.min(Math.max((answered.get(id) ?? 0) - start, 0), data.length)
+          if (seen > 0) {
+            muted = true
+            term.write(data.subarray(0, seen), () => {
+              muted = false
+              term.focus() // after the mute, so a focus report reaches the program
+            })
+          }
+          show(data.subarray(seen), a.seq)
           writtenSeq = a.seq
           pending.forEach(writeChunk)
           pending = []
@@ -307,7 +332,7 @@ function TerminalView({ id }: { id: string }) {
           // onResize fires only on a change; the PTY may still be at its
           // starting 80x24 or at another view's size.
           api.terminal.resize(id, term.cols, term.rows).catch(() => undefined)
-          term.focus()
+          if (seen === 0) term.focus()
         })
         .catch((e) => {
           if (!disposed) term.write(`\r\n[could not attach: ${String(e)}]\r\n`)
