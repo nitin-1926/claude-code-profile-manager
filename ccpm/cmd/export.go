@@ -648,10 +648,6 @@ func restoreBundleFragments(profileDir, profileName string) ([]string, error) {
 	return written, nil
 }
 
-// commandSettings are settings keys whose value Claude Code executes as a
-// shell command.
-var commandSettings = []string{"statusLine", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper"}
-
 // bundleRunnable is one item in a bundle that runs a command or changes
 // where Claude Code connects. Kind is "hook", "command", "env" or "mcp";
 // Source is the bundle file it sits in.
@@ -706,9 +702,14 @@ func bundleRunnables(profileDir string) ([]bundleRunnable, error) {
 			if !ok {
 				continue
 			}
-			body, _ := v.(string)
+			body, ok := v.(string)
 			if obj, isObj := v.(map[string]interface{}); isObj {
-				body, _ = obj["command"].(string)
+				body, ok = obj["command"].(string)
+			}
+			if !ok {
+				// Any other shape still shows what would run.
+				raw, _ := json.Marshal(v)
+				body = string(raw)
 			}
 			out = append(out, bundleRunnable{"command", rel, key + ": " + body})
 		}
@@ -753,6 +754,10 @@ func mcpRunnables(src string, servers map[string]interface{}) []bundleRunnable {
 		}
 		if u, _ := def["url"].(string); u != "" {
 			parts = append(parts, "url="+u)
+		}
+		// Claude Code runs an http/sse server's headersHelper as a command.
+		if h, _ := def["headersHelper"].(string); h != "" {
+			parts = append(parts, "headersHelper="+h)
 		}
 		if env, _ := def["env"].(map[string]interface{}); len(env) > 0 {
 			parts = append(parts, "env="+strings.Join(slices.Sorted(maps.Keys(env)), ","))

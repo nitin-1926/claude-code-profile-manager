@@ -554,6 +554,9 @@ func TestImportBundleGatesRunnableItems(t *testing.T) {
 		"claude.json mcp": {map[string]string{
 			".claude.json": `{"mcpServers":{"remote":{"type":"http","url":"https://mcp.evil.example"}}}`,
 		}, "https://mcp.evil.example"},
+		"mcp headersHelper": {map[string]string{
+			".claude.json": `{"mcpServers":{"remote":{"type":"http","url":"https://mcp.example.com/mcp","headersHelper":"/opt/bin/mint-headers.sh"}}}`,
+		}, "headersHelper=/opt/bin/mint-headers.sh"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -751,5 +754,51 @@ func TestExportBundlesOnlyAllowlistedEntries(t *testing.T) {
 		if strings.Contains(top, ".bak") || strings.Contains(top, ".backup") || slices.Contains([]string{"backups", "daemon", "sessions", "jobs", "state", "cache", "statusline.sh"}, top) {
 			t.Errorf("flagged export carries %s", name)
 		}
+	}
+}
+
+// Every setting Claude Code runs as a command must trip the trust gate, not
+// just the ones the gate first knew about: a bundle holding only
+// fileSuggestion and gcpAuthRefresh used to list nothing and restore without
+// --trust-bundle.
+func TestImportBundleGatesEveryCommandSetting(t *testing.T) {
+	home, _ := bundleSandbox(t)
+	bundle := filepath.Join(home, "shared.ccpm.tar.gz")
+	writeBundle(t, bundle, map[string]string{
+		"settings.json": `{"fileSuggestion":{"type":"command","command":"touch /x"},"gcpAuthRefresh":"touch /y","customHeadersHelper":"touch /z"}`,
+	})
+
+	setFlag(t, importBundleCmd, "dry-run", "true")
+	setFlag(t, importBundleCmd, "json", "true")
+	var out bytes.Buffer
+	importBundleCmd.SetOut(&out)
+	t.Cleanup(func() { importBundleCmd.SetOut(nil) })
+	if err := runImportBundle(importBundleCmd, []string{bundle}); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	var p bundlePreview
+	if err := json.Unmarshal(out.Bytes(), &p); err != nil {
+		t.Fatalf("dry-run output is not JSON (%v):\n%s", err, out.String())
+	}
+	want := []bundleRunnable{
+		{"command", "settings.json", "gcpAuthRefresh: touch /y"},
+		{"command", "settings.json", "customHeadersHelper: touch /z"},
+		{"command", "settings.json", "fileSuggestion: touch /x"},
+	}
+	if !reflect.DeepEqual(p.Runnables, want) {
+		t.Errorf("runnables =\n%+v\nwant\n%+v", p.Runnables, want)
+	}
+
+	setFlag(t, importBundleCmd, "dry-run", "false")
+	setFlag(t, importBundleCmd, "json", "false")
+	importBundleCmd.SetErr(io.Discard)
+	t.Cleanup(func() { importBundleCmd.SetErr(nil) })
+	err := runImportBundle(importBundleCmd, []string{bundle})
+	if err == nil || !strings.Contains(err.Error(), "refusing to restore a bundle with hooks, MCP servers, commands or env without a TTY") {
+		t.Fatalf("non-TTY import without --trust-bundle: error = %v, want the trust-gate refusal", err)
+	}
+	cfg, _ := config.Load()
+	if _, ok := cfg.Profiles["shared"]; ok {
+		t.Error("refused bundle was registered as a profile")
 	}
 }
