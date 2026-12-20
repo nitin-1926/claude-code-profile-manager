@@ -88,6 +88,11 @@ import type {
   Usage,
 } from '@/types'
 
+// Wails runs every bound call on its own goroutine, so two terminal writes sent
+// in the same tick can reach the PTY swapped (xterm sends a query's replies
+// back to back). Each session's writes wait for the one before.
+const terminalWrites = new Map<string, Promise<void>>()
+
 export const api = {
   profiles: {
     list: () => ProfilesList() as unknown as Promise<Profile[]>,
@@ -146,7 +151,13 @@ export const api = {
       TerminalStart(profile, cwd, args) as unknown as Promise<TerminalSession>,
     list: () => TerminalList() as unknown as Promise<TerminalSession[]>,
     attach: (id: string) => TerminalAttachFn(id) as unknown as Promise<TerminalAttach>,
-    write: (id: string, data: string) => TerminalWrite(id, data) as unknown as Promise<void>,
+    write: (id: string, data: string): Promise<void> => {
+      const next = (terminalWrites.get(id) ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() => TerminalWrite(id, data) as unknown as Promise<void>)
+      terminalWrites.set(id, next)
+      return next
+    },
     resize: (id: string, cols: number, rows: number) =>
       TerminalResize(id, cols, rows) as unknown as Promise<void>,
     close: (id: string) => TerminalClose(id) as unknown as Promise<void>,
