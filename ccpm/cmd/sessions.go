@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/config"
+	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/shell"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/transcript"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/usage"
 )
@@ -221,7 +222,7 @@ func runSessionsPort(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	next := resumeCommand(res, sessionsPortTo)
+	next := resumeCommand(res, sessionsPortTo, shell.DetectShell())
 
 	if sessionsJSON {
 		data, err := json.MarshalIndent(map[string]any{
@@ -256,30 +257,36 @@ func runSessionsPort(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// resumeCommand is the exact command that continues a ported session. A cwd that
-// no longer exists gets no cd, since that would stop the command before it runs.
-func resumeCommand(res transcript.PortResult, profile string) string {
-	run := "ccpm run " + shellArg(profile) + " -- --resume " + shellArg(res.SessionID)
+// resumeCommand is the exact command that continues a ported session, written
+// for shellName (from shell.DetectShell) because it is meant to be pasted:
+// PowerShell 5.1 has no &&, and cmd.exe is not told apart from PowerShell. A
+// cwd that no longer exists gets no cd, since that would stop the command
+// before it runs.
+func resumeCommand(res transcript.PortResult, profile, shellName string) string {
+	// A plain token stays unquoted so the command reads as typed. Anything else
+	// is quoted, since a cwd comes out of transcript content.
+	arg := func(s string) string {
+		needsQuote := func(r rune) bool {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("-_./:@", r):
+				return false
+			}
+			return true
+		}
+		if s != "" && strings.IndexFunc(s, needsQuote) < 0 {
+			return s
+		}
+		return shell.Quote(shellName, s)
+	}
+	run := "ccpm run " + arg(profile) + " -- --resume " + arg(res.SessionID)
 	if res.Cwd == "" || res.CwdMissing {
 		return run
 	}
-	return "cd " + shellArg(res.Cwd) + " && " + run
-}
-
-// shellArg quotes s for a POSIX shell unless it is already plain. A cwd comes out
-// of transcript content, and this command is meant to be pasted.
-func shellArg(s string) string {
-	needsQuote := func(r rune) bool {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("-_./:@", r):
-			return false
-		}
-		return true
+	sep := " && "
+	if shellName == "powershell" {
+		sep = "; "
 	}
-	if s != "" && strings.IndexFunc(s, needsQuote) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return "cd " + arg(res.Cwd) + sep + run
 }
 
 // sessionStarted is the session's first transcript timestamp, falling back to

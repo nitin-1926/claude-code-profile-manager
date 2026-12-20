@@ -36,9 +36,9 @@ func GenerateHook(shellName string) string {
 }
 
 func ExportStatements(shellName, profileName, profileDir string) string {
-	dir := quote(shellName, profileDir)
-	name := quote(shellName, profileName)
-	msg := quote(shellName, "Switched to profile: "+profileName+". Run claude to start.")
+	dir := Quote(shellName, profileDir)
+	name := Quote(shellName, profileName)
+	msg := Quote(shellName, "Switched to profile: "+profileName+". Run claude to start.")
 	switch shellName {
 	case "fish":
 		return "set -gx CLAUDE_CONFIG_DIR " + dir + "\n" +
@@ -55,11 +55,11 @@ func ExportStatements(shellName, profileName, profileDir string) string {
 	}
 }
 
-// quote single-quotes s for shellName. Each shell escapes differently inside
+// Quote single-quotes s for shellName. Each shell escapes differently inside
 // single quotes: POSIX has no escape (close, emit \', reopen), fish honours
 // \' and \\, and PowerShell doubles the quote — including the typographic
 // quotes it also treats as single quotes.
-func quote(shellName, s string) string {
+func Quote(shellName, s string) string {
 	switch shellName {
 	case "fish":
 		s = strings.ReplaceAll(s, `\`, `\\`)

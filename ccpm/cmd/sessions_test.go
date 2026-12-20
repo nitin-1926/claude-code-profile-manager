@@ -228,6 +228,9 @@ func sessionsPortFixture(t *testing.T) (cwd, labsDir string) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	// The printed command follows the user's shell; pin one so the expected
+	// POSIX form holds on every CI runner, Windows included.
+	t.Setenv("SHELL", "/bin/zsh")
 	profile := func(name string) map[string]any {
 		return map[string]any{"name": name, "dir": filepath.Join(home, "profiles", name), "auth_method": "oauth"}
 	}
@@ -315,16 +318,25 @@ func TestSessionsPortMissingCwdOmitsCd(t *testing.T) {
 	}
 }
 
-func TestShellArg(t *testing.T) {
-	for in, want := range map[string]string{
-		"/Users/a/repo-1.2_x": "/Users/a/repo-1.2_x",
-		"/a b":                "'/a b'",
-		"/a$(id)":             "'/a$(id)'",
-		"/it's":               `'/it'\''s'`,
-		"":                    "''",
+// The command is pasted into the user's shell, so it must parse there:
+// PowerShell escapes a single quote by doubling it and 5.1 has no &&, and fish
+// reads a backslash inside single quotes as an escape.
+func TestResumeCommand(t *testing.T) {
+	for _, tc := range []struct {
+		shell, cwd string
+		missing    bool
+		want       string
+	}{
+		{"zsh", "/Users/a/repo-1.2_x", false, "cd /Users/a/repo-1.2_x && ccpm run labs -- --resume " + portTestID},
+		{"bash", "/a$(id)", false, "cd '/a$(id)' && ccpm run labs -- --resume " + portTestID},
+		{"bash", "/it's", false, `cd '/it'\''s' && ccpm run labs -- --resume ` + portTestID},
+		{"fish", `/a\b`, false, `cd '/a\\b' && ccpm run labs -- --resume ` + portTestID},
+		{"powershell", `C:\Users\a\it's`, false, `cd 'C:\Users\a\it''s'; ccpm run labs -- --resume ` + portTestID},
+		{"powershell", `C:\gone`, true, "ccpm run labs -- --resume " + portTestID},
 	} {
-		if got := shellArg(in); got != want {
-			t.Errorf("shellArg(%q) = %s, want %s", in, got, want)
+		res := transcript.PortResult{SessionID: portTestID, Cwd: tc.cwd, CwdMissing: tc.missing}
+		if got := resumeCommand(res, "labs", tc.shell); got != tc.want {
+			t.Errorf("%s, %q:\n got  %s\n want %s", tc.shell, tc.cwd, got, tc.want)
 		}
 	}
 }
