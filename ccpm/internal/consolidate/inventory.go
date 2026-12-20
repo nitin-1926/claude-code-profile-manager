@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // SkillEntry describes a single asset under a skills directory.
@@ -115,7 +116,8 @@ func Inventory() (Snapshot, error) {
 		profileRoot := filepath.Join(snap.CCPMDir, "profiles")
 		entries, _ := os.ReadDir(profileRoot)
 		for _, e := range entries {
-			if !e.IsDir() {
+			// Dot dirs are never profiles: import-bundle stages in .import-*.
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 				continue
 			}
 			ps := loadProfile(profileRoot, e.Name())

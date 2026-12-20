@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -55,6 +56,22 @@ func TestInventoryReadsHostScopes(t *testing.T) {
 	}
 	if snap.CCPMPresent {
 		t.Errorf("ccpm should not be detected without ~/.ccpm/")
+	}
+}
+
+func TestInventorySkipsImportStagingDirs(t *testing.T) {
+	home := fakeHome(t)
+	profiles := filepath.Join(home, ".ccpm", "profiles")
+	writeFile(t, filepath.Join(profiles, "work", "settings.json"), "{}")
+	// What a killed `ccpm import-bundle work` leaves behind.
+	writeFile(t, filepath.Join(profiles, ".import-work-3f9a1c", "settings.json"), "{}")
+
+	snap, err := Inventory()
+	if err != nil {
+		t.Fatalf("Inventory: %v", err)
+	}
+	if !slices.Equal(snap.LiveProfiles, []string{"work"}) {
+		t.Errorf("LiveProfiles = %v, want [work]", snap.LiveProfiles)
 	}
 }
 

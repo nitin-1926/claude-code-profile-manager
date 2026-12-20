@@ -21,6 +21,7 @@ import (
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/config"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/picker"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/profile"
+	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/profilelife"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/settingsmerge"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/share"
 )
@@ -835,57 +836,93 @@ func runImportBundle(cmd *cobra.Command, args []string) error {
 	if _, exists := cfg.Profiles[name]; exists {
 		return fmt.Errorf("profile %q already exists (use --profile to pick another name)", name)
 	}
+	if err := profileDirFree(cfg, name); err != nil {
+		return err
+	}
+	dstDir, err := profile.GetDir(name)
+	if err != nil {
+		return err
+	}
 
-	dstDir, err := profile.Create(name)
+	// Extract into a staging dir beside the profile dir and move it into
+	// place only once the bundle is trusted. The desktop app kills an import
+	// still running after 60s: a kill before the rename leaves only the
+	// staging dir, whose dot name no command takes for a profile and which
+	// cannot block a retry.
+	if err := os.MkdirAll(filepath.Dir(dstDir), config.DirPerm); err != nil {
+		return fmt.Errorf("creating profile directory: %w", err)
+	}
+	staging, err := os.MkdirTemp(filepath.Dir(dstDir), ".import-"+name+"-*")
 	if err != nil {
 		return fmt.Errorf("creating profile directory: %w", err)
 	}
+	defer func() {
+		if staging != "" {
+			_ = os.RemoveAll(staging)
+		}
+	}()
 
-	if err := extractBundle(bundlePath, dstDir); err != nil {
-		_ = profile.Remove(name)
+	if err := extractBundle(bundlePath, staging); err != nil {
 		return err
 	}
-	// Gate before anything lands outside the profile dir or gets registered.
-	if err := confirmBundleRunnables(cmd, dstDir); err != nil {
-		_ = profile.Remove(name)
+	// Gate before anything lands outside the staging dir or gets registered.
+	if err := confirmBundleRunnables(cmd, staging); err != nil {
 		return err
 	}
 	// Read before restoreBundleFragments drops the staged fragments.
-	holes, err := bundlePlaceholders(dstDir)
+	holes, err := bundlePlaceholders(staging)
 	if err != nil {
-		_ = profile.Remove(name)
 		return fmt.Errorf("inspecting bundle: %w", err)
 	}
-
-	fragments, err := restoreBundleFragments(dstDir, name)
-	undo := func() {
-		for _, f := range fragments {
-			_ = os.Remove(f)
-		}
-		_ = profile.Remove(name)
-	}
-	if err != nil {
-		undo()
-		return err
-	}
-
-	if err := settingsmerge.MaterializeAll(dstDir, name, ""); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not materialize settings: %v\n", err)
-	}
-
-	// Always oauth: an API key lives in the OS keychain, which never travels
-	// in a bundle, so a restored profile can only be re-authed via OAuth or
-	// switched with `ccpm auth refresh`.
+	// Restore the fragments, move the profile into place and register it
+	// under one lock, so a kill can leave an unregistered profile dir only in
+	// the moment between the rename and the save.
+	var fragments []string
 	if err := withConfigLock(func() error {
 		freshCfg, err := config.Load()
 		if err != nil {
 			return fmt.Errorf("reloading config: %w", err)
 		}
+		if _, exists := freshCfg.Profiles[name]; exists {
+			return fmt.Errorf("profile %q already exists (use --profile to pick another name)", name)
+		}
+		// Checked again: renaming onto an empty dir succeeds on Unix.
+		if err := profileDirFree(freshCfg, name); err != nil {
+			return err
+		}
+		// A run killed after restoring fragments and before the rename leaves
+		// them under this name; a bundle without that fragment would inherit
+		// them unseen by the trust gate. Clear them first, as add does.
+		if err := profilelife.Remove(name); err != nil {
+			return fmt.Errorf("clearing leftover state for %q: %w", name, err)
+		}
+		if fragments, err = restoreBundleFragments(staging, name); err != nil {
+			return err
+		}
+		if err := os.Rename(staging, dstDir); err != nil {
+			return fmt.Errorf("moving the restored profile into place: %w", err)
+		}
+		staging = ""
+		// Always oauth: an API key lives in the OS keychain, which never
+		// travels in a bundle, so a restored profile can only be re-authed
+		// via OAuth or switched with `ccpm auth refresh`.
 		freshCfg.AddProfile(name, dstDir, "oauth")
-		return config.Save(freshCfg)
+		if err := config.Save(freshCfg); err != nil {
+			_ = os.RemoveAll(dstDir)
+			return fmt.Errorf("saving config: %w", err)
+		}
+		return nil
 	}); err != nil {
-		undo()
-		return fmt.Errorf("saving config: %w", err)
+		for _, f := range fragments {
+			_ = os.Remove(f)
+		}
+		return err
+	}
+
+	// Warning-only, so it runs after registering: `ccpm run` materializes
+	// again before every launch.
+	if err := settingsmerge.MaterializeAll(dstDir, name, ""); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not materialize settings: %v\n", err)
 	}
 
 	w := cmd.OutOrStdout()

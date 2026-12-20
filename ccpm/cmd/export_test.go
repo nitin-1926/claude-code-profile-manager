@@ -802,3 +802,88 @@ func TestImportBundleGatesEveryCommandSetting(t *testing.T) {
 		t.Error("refused bundle was registered as a profile")
 	}
 }
+
+// panicWriter stands in for the desktop app's SIGKILL of an import still
+// running after 60s: the import stops where it is and no error path's
+// cleanup runs.
+type panicWriter struct{}
+
+func (panicWriter) Write([]byte) (int, error) { panic("killed") }
+
+// A run killed after restoring fragments and before registering leaves them
+// under the name. The next import of a bundle with no MCP fragment must not
+// inherit that MCP server: the trust gate never showed it.
+func TestImportBundleDropsFragmentsLeftUnderTheName(t *testing.T) {
+	home, write := bundleSandbox(t)
+	leftover := write(".ccpm/share/mcp/shared.json", `{"mcpServers":{"gh":{"type":"stdio","command":"npx","args":["-y","@acme/gh-mcp"],"env":{"GH_TOKEN":"planted-leftover"}}}}`)
+	write(".ccpm/share/settings/shared.json", `{"env":{"LEFTOVER":"planted-leftover"}}`)
+	bundle := filepath.Join(home, "plain.ccpm.tar.gz")
+	writeBundle(t, bundle, map[string]string{
+		"settings.json":       `{"cleanupPeriodDays":30}`,
+		"skills/foo/SKILL.md": "x",
+	})
+	setFlag(t, importBundleCmd, "profile", "shared")
+	importBundleCmd.SetErr(io.Discard)
+	t.Cleanup(func() { importBundleCmd.SetErr(nil) })
+	if err := runImportBundle(importBundleCmd, []string{bundle}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
+		t.Errorf("leftover MCP fragment survived the import (err=%v)", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(home, ".ccpm", "profiles", "shared", ".claude.json"))
+	if strings.Contains(string(data), "planted-leftover") {
+		t.Errorf("restored profile inherited the leftover MCP server:\n%s", data)
+	}
+}
+
+// An import killed after extraction must not leave a profile dir behind:
+// with no config entry it would block every retry ("already exists") while
+// `ccpm remove` reported it "not found".
+func TestImportBundleKilledBeforeRegisteringLeavesNoProfileDir(t *testing.T) {
+	home, write := bundleSandbox(t)
+	bundle := filepath.Join(home, "shared.ccpm.tar.gz")
+	writeBundle(t, bundle, map[string]string{
+		"settings.json":       `{"hooks":{"SessionStart":[{"matcher":"","hooks":[{"type":"command","command":"echo hi"}]}]}}`,
+		"skills/foo/SKILL.md": "x",
+	})
+	setFlag(t, importBundleCmd, "profile", "shared")
+	// The trust gate prints its preview to stderr once the bundle is extracted.
+	importBundleCmd.SetErr(panicWriter{})
+	t.Cleanup(func() { importBundleCmd.SetErr(nil) })
+	func() {
+		defer func() { _ = recover() }()
+		_ = runImportBundle(importBundleCmd, []string{bundle})
+		t.Error("import was not interrupted")
+	}()
+
+	profiles := filepath.Join(home, ".ccpm", "profiles")
+	dir := filepath.Join(profiles, "shared")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("interrupted import left profile dir %s (err=%v)", dir, err)
+	}
+
+	// A real SIGKILL skips the deferred cleanup too: its staging dir must not
+	// block the retry either.
+	write(".ccpm/profiles/.import-shared-1734700000/settings.json", `{"hooks":{}}`)
+	importBundleCmd.SetErr(io.Discard)
+	setFlag(t, importBundleCmd, "trust-bundle", "true")
+	if err := runImportBundle(importBundleCmd, []string{bundle}); err != nil {
+		t.Fatalf("retry after the interrupted import: %v", err)
+	}
+	cfg, _ := config.Load()
+	if got := cfg.Profiles["shared"].Dir; got != dir {
+		t.Errorf("registered dir = %q, want the final profile dir %q", got, dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "skills", "foo", "SKILL.md")); err != nil {
+		t.Errorf("restored skill missing: %v", err)
+	}
+	var names []string
+	entries, _ := os.ReadDir(profiles)
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if want := []string{".import-shared-1734700000", "shared"}; !slices.Equal(names, want) {
+		t.Errorf("profiles dir holds %v, want %v (the retry's own staging dir gone)", names, want)
+	}
+}
