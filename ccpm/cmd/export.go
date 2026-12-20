@@ -133,11 +133,16 @@ func bundleFragments(profileName string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{
+	frags := map[string]string{
 		"settings.json":       filepath.Join(settingsDir, profileName+".json"),
 		"settings.owned.json": filepath.Join(settingsDir, profileName+".owned.json"),
-		"mcp.json":            filepath.Join(mcpDir, profileName+".json"),
-	}, nil
+	}
+	// share/mcp/global.json is every profile's global MCP layer, not the MCP
+	// fragment of a profile named "global" (see profilelife.fragmentsFor).
+	if profileName != "global" {
+		frags["mcp.json"] = filepath.Join(mcpDir, profileName+".json")
+	}
+	return frags, nil
 }
 
 // Extraction limits: a bundle is untrusted input and gzip compresses runs of

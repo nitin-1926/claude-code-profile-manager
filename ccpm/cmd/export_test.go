@@ -810,6 +810,22 @@ type panicWriter struct{}
 
 func (panicWriter) Write([]byte) (int, error) { panic("killed") }
 
+// share/mcp/global.json is every profile's global MCP layer: exporting or
+// importing a profile named "global" must never read or overwrite it.
+func TestBundleFragmentsSkipGlobalMCP(t *testing.T) {
+	bundleSandbox(t)
+	frags, err := bundleFragments("global")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := frags["mcp.json"]; ok {
+		t.Errorf("profile \"global\" maps its MCP fragment to %s", p)
+	}
+	if frags, _ = bundleFragments("work"); frags["mcp.json"] == "" {
+		t.Error("an ordinary profile lost its MCP fragment")
+	}
+}
+
 // A run killed after restoring fragments and before registering leaves them
 // under the name. The next import of a bundle with no MCP fragment must not
 // inherit that MCP server: the trust gate never showed it.
