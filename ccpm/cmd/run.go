@@ -192,7 +192,7 @@ func runRun(cmd *cobra.Command, args []string) error {
 	fmt.Println()
 
 	// Exec replaces this process with claude
-	return execClaude(p.Dir, p.KeyEnv, apiKey, p.Env, extraEnv, claudeArgs)
+	return execClaude(name, p.Dir, p.KeyEnv, apiKey, p.Env, extraEnv, claudeArgs)
 }
 
 // stampLastUsed records name as just used. The caller must hold the config

@@ -133,7 +133,7 @@ func TestRunProviderProfile(t *testing.T) {
 	t.Cleanup(func() { execClaude = saved })
 	var gotKeyEnv, gotKey string
 	var gotEnv map[string]string
-	execClaude = func(_, keyEnv, key string, env, _ map[string]string, _ []string) error {
+	execClaude = func(_, _, keyEnv, key string, env, _ map[string]string, _ []string) error {
 		gotKeyEnv, gotKey, gotEnv = keyEnv, key, env
 		return nil
 	}
@@ -169,7 +169,7 @@ func TestRunProviderWithoutBaseURLRefuses(t *testing.T) {
 
 	saved := execClaude
 	t.Cleanup(func() { execClaude = saved })
-	execClaude = func(string, string, string, map[string]string, map[string]string, []string) error {
+	execClaude = func(string, string, string, string, map[string]string, map[string]string, []string) error {
 		t.Fatal("launched a provider key with no endpoint")
 		return nil
 	}
@@ -178,7 +178,7 @@ func TestRunProviderWithoutBaseURLRefuses(t *testing.T) {
 	}
 	// A one-shot endpoint is an endpoint.
 	launched := false
-	execClaude = func(string, string, string, map[string]string, map[string]string, []string) error {
+	execClaude = func(string, string, string, string, map[string]string, map[string]string, []string) error {
 		launched = true
 		return nil
 	}

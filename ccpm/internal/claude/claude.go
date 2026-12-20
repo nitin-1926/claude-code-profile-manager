@@ -115,10 +115,14 @@ func Spawn(profileDir string, extraEnv ...string) error {
 // execEnv builds the env slice for launching claude with a given profile.
 //
 // Precedence (later wins): parent process env → profile-persisted env
-// (ProfileConfig.Env) → CLAUDE_CONFIG_DIR → ANTHROPIC_API_KEY → ad-hoc CLI
-// overrides (extraEnv). CLAUDE_CONFIG_DIR and ANTHROPIC_API_KEY always come
-// from ccpm so a stray value in the parent or profile env can't redirect the
-// launch at the ccpm layer.
+// (ProfileConfig.Env) → CLAUDE_CONFIG_DIR, CCPM_ACTIVE_PROFILE →
+// ANTHROPIC_API_KEY → ad-hoc CLI overrides (extraEnv). CLAUDE_CONFIG_DIR,
+// CCPM_ACTIVE_PROFILE and ANTHROPIC_API_KEY always come from ccpm so a stray
+// value in the parent or profile env can't redirect the launch at the ccpm
+// layer. CCPM_ACTIVE_PROFILE matters because the statusline and the usage
+// SessionEnd hook read it before CLAUDE_CONFIG_DIR: inherited from a shell
+// where `ccpm use A` ran, it filed `ccpm run B`'s rate limits and session end
+// under A.
 //
 // keyEnv is set for a third-party provider profile and names the variable its
 // key travels in. Such a launch inherits nothing that routes or authenticates
@@ -132,7 +136,7 @@ func Spawn(profileDir string, extraEnv ...string) error {
 // appended duplicate meant `ccpm run B` from a shell with CLAUDE_CONFIG_DIR
 // already exported (after `ccpm use A`, or inside a Claude Bash tool) launched
 // on A's directory.
-func execEnv(profileDir, keyEnv, apiKey string, profileEnv, extraEnv map[string]string) (bin, absProfileDir string, env []string, err error) {
+func execEnv(profileName, profileDir, keyEnv, apiKey string, profileEnv, extraEnv map[string]string) (bin, absProfileDir string, env []string, err error) {
 	bin, err = FindBinary()
 	if err != nil {
 		return "", "", nil, err
@@ -143,7 +147,7 @@ func execEnv(profileDir, keyEnv, apiKey string, profileEnv, extraEnv map[string]
 		return "", "", nil, fmt.Errorf("resolving profile path: %w", err)
 	}
 
-	ccpmEnv := map[string]string{"CLAUDE_CONFIG_DIR": absProfileDir}
+	ccpmEnv := map[string]string{"CLAUDE_CONFIG_DIR": absProfileDir, "CCPM_ACTIVE_PROFILE": profileName}
 	env = os.Environ()
 	if keyEnv != "" {
 		env = slices.DeleteFunc(env, func(kv string) bool {
