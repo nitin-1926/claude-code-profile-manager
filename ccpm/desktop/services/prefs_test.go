@@ -131,12 +131,13 @@ func TestSetAlertsEnablesUsageTrackingOnce(t *testing.T) {
 // A switch that looks on but can never fire is worse than an error.
 func TestSetAlertsLeavesSessionEndOffWhenTheCLIFails(t *testing.T) {
 	withTempHome(t)
-	fakeCCPM(t, `exit 1`)
+	// Cobra's shape: the reason on stderr, exit 1.
+	fakeCCPM(t, `echo 'Error: timed out waiting for the config lock' >&2; exit 1`)
 	s := NewPrefs()
 
 	got, err := s.SetAlerts(DesktopPrefs{NotifySessionEnd: true, LimitAlertThreshold: 80})
-	if err == nil {
-		t.Fatal("want the CLI's failure back")
+	if err == nil || !strings.Contains(err.Error(), "timed out waiting for the config lock") {
+		t.Fatalf("err = %v, want the CLI's own message, not just its exit status", err)
 	}
 	if got.NotifySessionEnd || LoadPrefs().NotifySessionEnd {
 		t.Error("preference stored despite the failure")

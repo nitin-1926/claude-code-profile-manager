@@ -114,6 +114,15 @@ func outdatedCLI(output string) bool {
 		strings.Contains(output, "unknown command \"")
 }
 
+// cliFailure is the message for a failed ccpm call: the CLI's own output names
+// the problem, while r.Error alone is often just "exit status 1".
+func cliFailure(r CmdResult) string {
+	if msg := strings.TrimSpace(r.Output); msg != "" && !outdatedCLI(r.Output) {
+		return msg
+	}
+	return r.Error
+}
+
 // Clone duplicates src into a new profile dst (assets + settings + auth).
 func (s *MutateService) Clone(src, dst string) CmdResult { return runCCPM("clone", src, dst) }
 
@@ -304,13 +313,7 @@ func (s *MutateService) PreviewBundle(path string) (BundlePreview, error) {
 	p := BundlePreview{Runnables: []BundleRunnable{}, Placeholders: []BundlePlaceholder{}}
 	r, out := execCCPM(60*time.Second, "import-bundle", "--dry-run", "--json", "--", path)
 	if !r.OK {
-		// The CLI's own message names the problem; r.Error alone is often
-		// just "exit status 1".
-		msg := strings.TrimSpace(r.Output)
-		if msg == "" || outdatedCLI(r.Output) {
-			msg = r.Error
-		}
-		return p, fmt.Errorf("reading bundle: %s", msg)
+		return p, fmt.Errorf("reading bundle: %s", cliFailure(r))
 	}
 	if err := json.Unmarshal(out, &p); err != nil {
 		return p, fmt.Errorf("reading bundle: ccpm import-bundle --dry-run --json printed something that is not JSON: %w", err)
