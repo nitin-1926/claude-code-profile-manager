@@ -75,6 +75,10 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	if _, exists := cfg.Profiles[name]; exists {
 		return fmt.Errorf("profile %q already exists", name)
 	}
+	// Before any prompt, so a dir an interrupted add left fails fast.
+	if err := profileDirFree(cfg, name); err != nil {
+		return err
+	}
 
 	// One buffered reader for every prompt: a second reader over os.Stdin
 	// would miss whatever the first had already buffered from a piped script.
