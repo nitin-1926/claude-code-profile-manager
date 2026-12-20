@@ -14,6 +14,7 @@ const (
 	configVersion = "1"
 	ccpmDir       = ".ccpm"
 	configFile    = "config.json"
+	providersFile = "providers.json"
 
 	// FilePerm is the mode used for every ccpm-owned file on disk. User-only
 	// read/write (0600) so nothing under ~/.ccpm leaks to other local users
@@ -45,6 +46,21 @@ type ProfileConfig struct {
 	// StatusLine overrides Settings.StatusLine for sessions launched under this
 	// profile. nil means "no override" — fall back to the global default.
 	StatusLine *StatusLineLayout `json:"statusline,omitempty"`
+}
+
+// providerIdentity is the part of a ProfileConfig that ccpm 0.8 and older do
+// not know. Those versions load config.json into a struct without these fields
+// and save it back on every `ccpm run`, which turned a provider profile into an
+// ordinary API-key profile: launched without the conflict stripping that keeps
+// host credentials away from a third-party endpoint. Save mirrors them into
+// providers.json, which old binaries never open, and Load puts them back.
+// CreatedAt ties an entry to one profile: an old binary that removes the
+// profile and adds another under the same name stamps a new created_at, and
+// that profile must not inherit the provider's identity.
+type providerIdentity struct {
+	KeyEnv    string `json:"key_env,omitempty"`
+	Preset    string `json:"preset,omitempty"`
+	CreatedAt string `json:"created_at"`
 }
 
 // StatusLineLayout records which segments `ccpm statusline` renders and on
@@ -242,7 +258,32 @@ func Load() (*Config, error) {
 	if cfg.Profiles == nil {
 		cfg.Profiles = make(map[string]ProfileConfig)
 	}
+	restoreProviderIdentity(&cfg, filepath.Join(filepath.Dir(path), providersFile))
 	return &cfg, nil
+}
+
+// restoreProviderIdentity refills key_env and preset that an older ccpm dropped
+// from config.json. Only a profile with both fields empty and the entry's
+// created_at is touched, since that is all an old writer leaves behind; a
+// profile the sidecar names but config.json no longer has stays gone. A missing or unreadable sidecar
+// restores nothing and is not an error: most configs have no provider profile.
+func restoreProviderIdentity(cfg *Config, sidecarPath string) {
+	data, err := atomicwrite.ReadFile(sidecarPath)
+	if err != nil {
+		return
+	}
+	var ids map[string]providerIdentity
+	if json.Unmarshal(data, &ids) != nil {
+		return
+	}
+	for name, id := range ids {
+		p, ok := cfg.Profiles[name]
+		if !ok || p.KeyEnv != "" || p.Preset != "" || p.CreatedAt != id.CreatedAt {
+			continue
+		}
+		p.KeyEnv, p.Preset = id.KeyEnv, id.Preset
+		cfg.Profiles[name] = p
+	}
 }
 
 func Save(cfg *Config) error {
@@ -260,12 +301,36 @@ func Save(cfg *Config) error {
 		return fmt.Errorf("marshaling config: %w", err)
 	}
 
+	// The sidecar mirrors config.json exactly, so a key_env cleared here is not
+	// restored by the next Load. With no provider profile it is deleted rather
+	// than left as an empty file in every ~/.ccpm.
+	ids := make(map[string]providerIdentity)
+	for name, p := range cfg.Profiles {
+		if p.KeyEnv != "" || p.Preset != "" {
+			ids[name] = providerIdentity{KeyEnv: p.KeyEnv, Preset: p.Preset, CreatedAt: p.CreatedAt}
+		}
+	}
+	sidecarPath := filepath.Join(filepath.Dir(path), providersFile)
+	sidecar := atomicwrite.DeleteFile(sidecarPath)
+	if len(ids) > 0 {
+		idData, err := json.MarshalIndent(ids, "", "  ")
+		if err != nil {
+			return fmt.Errorf("marshaling provider profiles: %w", err)
+		}
+		sidecar = atomicwrite.WriteFile(sidecarPath, idData, FilePerm)
+	}
+
 	// Atomic, crash-safe write via the shared atomicwrite package: it stages to
 	// a crypto-random temp name (so two concurrent ccpm processes can't clobber
 	// each other's temp file) and renames into place, rolling back on failure.
 	// FilePerm is 0600 so the config (which lists every profile path + auth
-	// method) is not readable by other local users on shared hosts.
+	// method) is not readable by other local users on shared hosts. The sidecar
+	// is committed first: a crash between the two renames then leaves either an
+	// entry for a profile config.json does not have yet, which Load ignores, or
+	// a config.json whose own key_env still stands, never a stale entry that
+	// brings back a key_env this Save cleared.
 	if err := atomicwrite.Apply([]atomicwrite.FileChange{
+		sidecar,
 		atomicwrite.WriteFile(path, data, FilePerm),
 	}); err != nil {
 		return fmt.Errorf("saving config: %w", err)
