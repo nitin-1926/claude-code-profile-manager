@@ -156,6 +156,10 @@ export const api = {
         .catch(() => undefined)
         .then(() => TerminalWrite(id, data) as unknown as Promise<void>)
       terminalWrites.set(id, next)
+      const clear = () => {
+        if (terminalWrites.get(id) === next) terminalWrites.delete(id)
+      }
+      next.then(clear, clear)
       return next
     },
     resize: (id: string, cols: number, rows: number) =>
