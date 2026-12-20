@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -602,5 +603,153 @@ func TestImportBundleOldFormat(t *testing.T) {
 	cfg, _ := config.Load()
 	if _, ok := cfg.Profiles["old"]; !ok {
 		t.Error("old-format bundle did not register the profile")
+	}
+}
+
+// A default export bundles only the allowlisted top-level entries. The
+// fixture is a real profile's top level: Claude Code's backups
+// (.claude.json.backup, backups/, settings.json.bak-*) hold the same secrets
+// unredacted, and its runtime dirs (daemon/, sessions/, jobs/, usage/) hold
+// keys, session titles and working dirs. Every top-level entry left out must
+// be named, so a root-level script a hook or statusLine runs is not lost.
+func TestExportBundlesOnlyAllowlistedEntries(t *testing.T) {
+	home, write := bundleSandbox(t)
+	src := filepath.Join(home, ".ccpm", "profiles", "src")
+	p := func(rel, content string) { write(".ccpm/profiles/src/"+rel, content) }
+	// Bundled.
+	p("settings.json", `{"model":"opus","env":{"API_TOKEN":"planted-settings-env"},"statusLine":{"type":"command","command":"`+src+`/statusline.sh"}}`)
+	p("CLAUDE.md", "@~/.claude/CLAUDE.md\n")
+	p("output-styles/terse.md", "---\nname: Terse\ndescription: Short answers\n---\nAnswer in one line.\n")
+	p("plugins/installed_plugins.json", `{"version":2,"plugins":{"aiqrank@aiqrank":[{"scope":"user","installPath":"`+src+`/plugins/cache/aiqrank/aiqrank/1.0.0","version":"1.0.0","installedAt":"2026-12-01T10:00:00.000Z","lastUpdated":"2026-12-01T10:00:00.000Z"}]}}`)
+	p("plugins/known_marketplaces.json", `{"aiqrank":{"source":{"source":"github","repo":"aiqrank/aiqrank"},"installLocation":"`+src+`/plugins/marketplaces/aiqrank","lastUpdated":"2026-12-01T10:00:00.000Z"}}`)
+	write(".ccpm/share/skills/foo/SKILL.md", "skill body")
+	write(".ccpm/share/agents/bar.md", "agent body")
+	write(".ccpm/share/commands/deploy.md", "command body")
+	write(".ccpm/share/rules/style.md", "rule body")
+	write(".ccpm/share/hooks/format.sh", "#!/bin/sh\nexit 0\n")
+	for _, rel := range []string{"skills/foo", "agents/bar.md", "commands/deploy.md", "rules/style.md", "hooks/format.sh"} {
+		symlinkOrSkip(t, filepath.Join(home, ".ccpm", "share", filepath.FromSlash(rel)), filepath.Join(src, filepath.FromSlash(rel)))
+	}
+	write(".ccpm/share/settings/src.json", `{"env":{"API_TOKEN":"planted-fragment-env"}}`)
+	write(".ccpm/share/mcp/src.json", `{"gh":{"type":"stdio","command":"npx","env":{"GITHUB_TOKEN":"planted-fragment-mcp"}}}`)
+	// Left out: plugin caches, clones, data and backups inside plugins/.
+	p("plugins/installed_plugins.json.bak-rename-20260509-235639", `{"version":2,"plugins":{},"note":"planted-plugins-bak"}`)
+	p("plugins/blocklist.json", `{"plugins":[],"fetchedAt":"planted-plugins-blocklist"}`)
+	p("plugins/data/aiqrank-aiqrank/token.json", `{"token":"planted-plugin-data"}`)
+	p("plugins/cache/aiqrank/aiqrank/1.0.0/.claude-plugin/plugin.json", `{"name":"aiqrank","description":"planted-plugin-cache"}`)
+	p("plugins/marketplaces/aiqrank/.claude-plugin/marketplace.json", `{"name":"aiqrank","owner":{"name":"planted-marketplace-clone"}}`)
+	// Credentials, left out without --include-credentials.
+	p(".claude.json", `{"oauthAccount":{"emailAddress":"planted-oauth@example.com"},"mcpServers":{"gh":{"type":"stdio","command":"npx","env":{"GITHUB_TOKEN":"planted-claude-json"}}}}`)
+	// Backups and runtime state: never bundled.
+	p(".claude.json.backup", `{"oauthAccount":{"emailAddress":"planted-backup@example.com"},"mcpServers":{"gh":{"env":{"GITHUB_TOKEN":"planted-claude-json-backup"}}}}`)
+	p(".claude.json.bak-mcp", `{"mcpServers":{"gh":{"env":{"GITHUB_TOKEN":"planted-claude-json-bak-mcp"}}}}`)
+	p("backups/.claude.json.backup.1734700000000", `{"oauthAccount":{"emailAddress":"planted-backups-dir@example.com"}}`)
+	p("settings.json.bak", `{"env":{"API_TOKEN":"planted-settings-bak"}}`)
+	p("settings.json.bak-perms", `{"env":{"API_TOKEN":"planted-settings-bak-perms"}}`)
+	p("settings.json.bak-hooks", `{"env":{"API_TOKEN":"planted-settings-bak-hooks"}}`)
+	p("sessions/6476.0a1b2c3d.key", "planted-session-key")
+	p("sessions/6476.json", `{"pid":6476,"sessionId":"5f0c2b1e-8d7a-4c3b-9e21-0a1b2c3d4e5f","cwd":"/Users/me/planted-session-cwd","startedAt":1734700000000}`)
+	p("daemon/control.key", "planted-daemon-control-key")
+	p("daemon/auth", "planted-daemon-auth")
+	p("daemon/roster.json", `{"sessions":[{"cwd":"/Users/me/planted-daemon-roster"}]}`)
+	p("daemon.log", "planted-daemon-log\n")
+	p("jobs/pins.json", `{"pins":["planted-jobs-pin"]}`)
+	p("state/mcp-discover-verdicts.json", `{"planted-state":true}`)
+	p("cache/changelog.md", "planted-cache\n")
+	p("remote-settings.json", `{"env":{"TOKEN":"planted-remote-settings"}}`)
+	p("policy-limits.json", `{"planted-policy-limits":true}`)
+	p("stats-cache.json", `{"planted-stats-cache":true}`)
+	p("mcp-needs-auth-cache.json", `{"planted-mcp-needs-auth":true}`)
+	// Fingerprints only, as settingsmerge writes it: it is bundled.
+	p(".ccpm-materialized.json", `{"settings":{"env":{"API_TOKEN":"`+strings.Repeat("ab", 32)+`"}},"mcpServers":{"gh":"`+strings.Repeat("cd", 32)+`"}}`)
+	p(".last-update-result.json", `{"result":"planted-last-update"}`)
+	p("statusline.sh", "#!/bin/sh\necho planted-statusline\n")
+	// Session history, left out without --include-history.
+	p("usage/history.json", `{"version":1,"entries":{"5f0c2b1e":{"session_id":"5f0c2b1e","title":"planted-usage-title","cwd":"/Users/me/repo"}}}`)
+	p("usage/sessions.json", `{"planted-usage-sessions":true}`)
+	p("usage/daily.json", `{"planted-usage-daily":true}`)
+	p("usage/state.json", `{"planted-usage-state":true}`)
+	p("usage/.lock", "")
+	p("projects/-Users-me-repo/5f0c2b1e.jsonl", `{"pasted":"planted-transcript"}`)
+	p("todos/5f0c2b1e.json", `[{"content":"planted-todo"}]`)
+	p("shell-snapshots/snapshot-zsh-1734700000000.sh", "export TOKEN=planted-shell-snapshot\n")
+	p("history.jsonl", `{"display":"planted-history"}`)
+	p("file-history/5f0c2b1e/a@v1", "planted-file-history")
+	p("session-env/5f0c2b1e/env", "planted-session-env")
+	p("paste-cache/abc.txt", "planted-paste")
+	p("telemetry/events.json", "planted-telemetry")
+	p("debug/5f0c2b1e.txt", "planted-debug")
+	p("ide/6476.lock", `{"authToken":"planted-ide"}`)
+	registerProfile(t, "src", src)
+
+	bundle := filepath.Join(home, "src.ccpm.tar.gz")
+	oldOut := exportOut
+	exportOut = bundle
+	t.Cleanup(func() { exportOut = oldOut })
+	var out bytes.Buffer
+	exportCmd.SetOut(&out)
+	t.Cleanup(func() { exportCmd.SetOut(nil) })
+	if err := runExport(exportCmd, []string{"src"}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	got := bundleEntries(t, bundle)
+	var names []string
+	for name, content := range got {
+		names = append(names, name)
+		if strings.Contains(name+content, "planted-") {
+			t.Errorf("bundle entry %s carries a planted secret:\n%s", name, content)
+		}
+	}
+	slices.Sort(names)
+	want := []string{
+		".ccpm-bundle/mcp.json", ".ccpm-bundle/settings.json",
+		".ccpm-materialized.json",
+		"CLAUDE.md",
+		"agents", "agents/bar.md",
+		"commands", "commands/deploy.md",
+		"hooks", "hooks/format.sh",
+		"output-styles", "output-styles/terse.md",
+		"plugins", "plugins/installed_plugins.json", "plugins/known_marketplaces.json",
+		"rules", "rules/style.md",
+		"settings.json",
+		"skills", "skills/foo", "skills/foo/SKILL.md",
+	}
+	if !slices.Equal(names, want) {
+		t.Errorf("bundle entries =\n%s\nwant\n%s", strings.Join(names, "\n"), strings.Join(want, "\n"))
+	}
+
+	for _, line := range []string{
+		"Left out as runtime state, caches or backups (copy by hand any file a hook or statusLine runs): " +
+			".claude.json.backup, .claude.json.bak-mcp, .last-update-result.json, backups, cache, " +
+			"daemon, daemon.log, jobs, mcp-needs-auth-cache.json, policy-limits.json, remote-settings.json, sessions, " +
+			"settings.json.bak, settings.json.bak-hooks, settings.json.bak-perms, state, stats-cache.json, statusline.sh\n",
+		"Session history left out (debug, file-history, history.jsonl, ide, paste-cache, projects, session-env, " +
+			"shell-snapshots, telemetry, todos, usage); pass --include-history to bundle it.\n",
+	} {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("export output missing line %q:\n%s", line, out.String())
+		}
+	}
+
+	// The flags add back history (usage/ included) and credentials, never
+	// backups or runtime state.
+	oldHistory, oldCreds := exportIncludeHistory, exportIncludeCredentials
+	exportIncludeHistory, exportIncludeCredentials = true, true
+	t.Cleanup(func() { exportIncludeHistory, exportIncludeCredentials = oldHistory, oldCreds })
+	if err := runExport(exportCmd, []string{"src"}); err != nil {
+		t.Fatalf("export with --include-history --include-credentials: %v", err)
+	}
+	got = bundleEntries(t, bundle)
+	for _, name := range []string{".claude.json", "usage/history.json", "projects/-Users-me-repo/5f0c2b1e.jsonl", "history.jsonl"} {
+		if _, ok := got[name]; !ok {
+			t.Errorf("flagged export is missing %s", name)
+		}
+	}
+	for name := range got {
+		top, _, _ := strings.Cut(name, "/")
+		if strings.Contains(top, ".bak") || strings.Contains(top, ".backup") || slices.Contains([]string{"backups", "daemon", "sessions", "jobs", "state", "cache", "statusline.sh"}, top) {
+			t.Errorf("flagged export carries %s", name)
+		}
 	}
 }

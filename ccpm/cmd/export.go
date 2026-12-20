@@ -56,8 +56,9 @@ var secretFiles = []string{
 	bundleFragmentsDir + "/mcp.json",
 }
 
-// sessionData are top-level profile entries Claude Code writes as you work:
-// transcripts, todos, shell snapshots, prompt history. They can hold pasted
+// sessionData are top-level profile entries written as you work: Claude
+// Code's transcripts, todos, shell snapshots, prompt history, and ccpm's
+// usage/ (session titles, working dirs, branches). They can hold pasted
 // secrets and aren't needed to reproduce a setup, so export leaves them out
 // unless --include-history.
 var sessionData = map[string]bool{
@@ -72,6 +73,38 @@ var sessionData = map[string]bool{
 	"debug":           true,
 	"ide":             true,
 	"telemetry":       true,
+	"usage":           true,
+}
+
+// exportEntries are the top-level profile entries a default export bundles:
+// the ones that reproduce the setup. Everything else at the top of a profile
+// dir is runtime state (caches, daemon/, jobs/, sessions/, logs) or a backup
+// (backups/, settings.json.bak-*, .claude.json.backup) that carries the same
+// secrets unredacted, so an allowlist, not a denylist, keeps whatever Claude
+// Code adds next out of shared bundles.
+var exportEntries = map[string]bool{
+	"settings.json":    true,
+	"CLAUDE.md":        true,
+	"keybindings.json": true,
+	"skills":           true,
+	"agents":           true,
+	"commands":         true,
+	"rules":            true,
+	"hooks":            true,
+	"output-styles":    true,
+	"plugins":          true, // only pluginMetadata
+	// Fingerprints of what ccpm wrote into settings.json, never values, so the
+	// restored profile can still tell ccpm's keys from the user's and drop
+	// them when the host layer changes.
+	".ccpm-materialized.json": true,
+}
+
+// pluginMetadata are the plugins/ files that record which plugins are
+// installed from which marketplaces. The rest of plugins/ is caches,
+// marketplace clones and plugin data, which stay behind.
+var pluginMetadata = map[string]bool{
+	"plugins/installed_plugins.json":  true,
+	"plugins/known_marketplaces.json": true,
 }
 
 // linkedAssetDirs hold the profile's symlinks into the share store. Export
@@ -120,16 +153,28 @@ var exportCmd = &cobra.Command{
 	Long: `Bundles a profile into a single .tar.gz you can copy to another machine and
 restore with 'ccpm import-bundle'.
 
-Included: the profile's settings.json and plugin metadata; its skills, agents,
-commands, rules and hooks (the content behind symlinks into ~/.ccpm/share is
-copied in; links to anything outside the share store, such as ~/.claude host
-assets, are left out); and its ccpm settings and MCP fragments
+Only these are bundled from the profile dir:
+  - settings.json, CLAUDE.md and keybindings.json
+  - skills/, agents/, commands/, rules/, hooks/ and output-styles/ (the
+    content behind symlinks into ~/.ccpm/share is copied in; links to anything
+    outside the share store, such as ~/.claude host assets, are left out)
+  - plugin metadata: plugins/installed_plugins.json and
+    plugins/known_marketplaces.json (not plugin caches, marketplace clones or
+    plugin data)
+  - .ccpm-materialized.json, ccpm's fingerprints (never values) of what it
+    wrote into settings.json
+plus the profile's ccpm settings and MCP fragments
 (~/.ccpm/share/settings/<profile>.json and share/mcp/<profile>.json).
+
+Never bundled: backups (backups/, settings.json.bak*, .claude.json.backup and
+the like) and runtime state such as caches, daemon/, jobs/, sessions/ and
+logs. Export names every top-level entry it left out; copy by hand any file a
+hook or statusLine runs from the profile dir.
 
 Left out by default:
   - Session history (projects/ transcripts, todos/, shell-snapshots/,
-    history.jsonl, ...). It can contain secrets you pasted into a session.
-    Use --include-history for a same-user machine move.
+    history.jsonl, ccpm's usage/, ...). It can contain secrets you pasted
+    into a session. Use --include-history for a same-user machine move.
   - Credentials. OS-keychain tokens are machine-bound, and .credentials.json /
     .claude.json hold secrets. Use --include-credentials only for a trusted
     same-user move (e.g. Linux machine migration).
@@ -176,7 +221,7 @@ restored profile afterwards with 'ccpm auth refresh <name>'.`,
 func init() {
 	exportCmd.Flags().StringVarP(&exportOut, "output", "o", "", "output path (default: <profile>.ccpm.tar.gz)")
 	exportCmd.Flags().BoolVar(&exportIncludeCredentials, "include-credentials", false, "include credential files (sensitive — trusted same-user moves only)")
-	exportCmd.Flags().BoolVar(&exportIncludeHistory, "include-history", false, "include session history: transcripts, todos, shell snapshots (may contain pasted secrets)")
+	exportCmd.Flags().BoolVar(&exportIncludeHistory, "include-history", false, "include session history: transcripts, todos, shell snapshots, usage data (may contain pasted secrets)")
 	exportCmd.Flags().BoolVar(&exportIncludeSecrets, "include-secrets", false, "keep settings env and MCP env/header values instead of placeholders (sensitive — your own machines only)")
 	rootCmd.AddCommand(exportCmd)
 
@@ -228,7 +273,8 @@ func runExport(cmd *cobra.Command, args []string) error {
 		redacted = new(int)
 	}
 
-	var skippedHistory, skippedLinks []string
+	// leftOut collects in walk (lexical) order, so it prints sorted.
+	var skippedHistory, skippedLinks, leftOut []string
 	walkErr := filepath.Walk(p.Dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -242,19 +288,36 @@ func runExport(cmd *cobra.Command, args []string) error {
 		}
 		arcName := filepath.ToSlash(rel)
 		top, _, _ := strings.Cut(arcName, "/")
-		skip := top == bundleFragmentsDir ||
-			(!exportIncludeHistory && sessionData[top]) ||
-			(!exportIncludeCredentials && credentialFiles[filepath.Base(path)])
-		if skip {
-			if sessionData[top] && arcName == top {
+		bundled := exportEntries[top] ||
+			(exportIncludeHistory && sessionData[top]) ||
+			(exportIncludeCredentials && credentialFiles[top])
+		if top == "plugins" && arcName != top && !pluginMetadata[arcName] {
+			bundled = false
+		}
+		if !exportIncludeCredentials && credentialFiles[filepath.Base(path)] {
+			bundled = false
+		}
+		link := info.Mode()&os.ModeSymlink != 0
+		if arcName == top && (!bundled || link) {
+			// Name every top-level entry left behind, so a script a hook or
+			// statusLine runs from the profile dir is not silently missing
+			// after a restore.
+			switch {
+			case !bundled && sessionData[top]:
 				skippedHistory = append(skippedHistory, top)
+			case !bundled && (credentialFiles[top] || top == bundleFragmentsDir):
+				// The credentials line covers these; fragments are added below.
+			default:
+				leftOut = append(leftOut, top)
 			}
+		}
+		if !bundled {
 			if info.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if link {
 			// Profile assets are symlinks into the share store: bundle the
 			// linked content. Other links (plugin caches, anything pointing
 			// outside ~/.ccpm/share) are left out — following them could
@@ -292,6 +355,9 @@ func runExport(cmd *cobra.Command, args []string) error {
 	color.New(color.FgGreen, color.Bold).Fprintf(w, "✓ Exported %q to %s\n", name, outPath)
 	if len(skippedHistory) > 0 {
 		fmt.Fprintf(w, "Session history left out (%s); pass --include-history to bundle it.\n", strings.Join(skippedHistory, ", "))
+	}
+	if len(leftOut) > 0 {
+		fmt.Fprintf(w, "Left out as runtime state, caches or backups (copy by hand any file a hook or statusLine runs): %s\n", strings.Join(leftOut, ", "))
 	}
 	if len(skippedLinks) > 0 {
 		fmt.Fprintf(w, "Links outside the ccpm share store left out (e.g. ~/.claude host assets): %s\n", strings.Join(skippedLinks, ", "))
