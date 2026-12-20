@@ -114,6 +114,7 @@ func (a *Alerts) Check(prefs DesktopPrefs, now time.Time) {
 	type endedSession struct {
 		profile, dir string
 		end          usage.SessionEnd
+		unpriced     bool
 	}
 	var ended []endedSession
 
@@ -149,7 +150,7 @@ func (a *Alerts) Check(prefs DesktopPrefs, now time.Time) {
 		if end != a.ended[name] {
 			a.ended[name] = end
 			if prefs.NotifySessionEnd && !first && end.SessionID != "" {
-				ended = append(ended, endedSession{name, pc.Dir, end})
+				ended = append(ended, endedSession{name, pc.Dir, end, pc.CustomEndpoint()})
 			}
 		}
 	}
@@ -160,7 +161,7 @@ func (a *Alerts) Check(prefs DesktopPrefs, now time.Time) {
 	}
 	// After the lock: this reads a whole transcript.
 	for _, e := range ended {
-		a.notify("Session ended", sessionEndMessage(e.profile, e.dir, e.end))
+		a.notify("Session ended", sessionEndMessage(e.profile, e.dir, e.end, e.unpriced))
 	}
 }
 
@@ -184,8 +185,9 @@ func limitMessage(profile string, w usage.LimitWindow, kind alertKind, now time.
 
 // sessionEndMessage still says the session ended when the figures are out of
 // reach. Cost is an API-rate estimate, the same one the Usage tab shows: what a
-// subscription really costs is unrelated.
-func sessionEndMessage(profile, dir string, end usage.SessionEnd) string {
+// subscription really costs is unrelated. unpriced (a custom endpoint) drops it,
+// as every other cost display does: Anthropic's rates say nothing about it.
+func sessionEndMessage(profile, dir string, end usage.SessionEnd, unpriced bool) string {
 	body := profile + " session ended"
 	e, err := transcript.SessionUsage(dir, end.TranscriptPath)
 	if err != nil {
@@ -196,7 +198,7 @@ func sessionEndMessage(profile, dir string, end usage.SessionEnd) string {
 		return body
 	}
 	body += ": " + usage.HumanTokens(tokens) + " tokens"
-	if cost := e.Cost(); cost >= 0.01 {
+	if cost := e.Cost(); !unpriced && cost >= 0.01 {
 		body += fmt.Sprintf(", about $%.2f at API rates", cost)
 	}
 	return body
