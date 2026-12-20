@@ -262,11 +262,27 @@ function TerminalView({ id }: { id: string }) {
         term.write(`\r\n\x1b[2m[process exited with code ${code}]\x1b[0m\r\n`)
       }
 
-      // While true, xterm's replies to replayed queries are dropped.
-      let muted = false
+      // While true, the queries xterm would answer are swallowed by these
+      // handlers, so no reply is produced. Input is never filtered: onData
+      // cannot tell a reply from a keystroke. Window size reports (CSI t)
+      // are off by default and not listed.
+      let replaying = false
+      const swallow = () => replaying
+      for (const q of [
+        { final: 'c' }, // device attributes
+        { prefix: '>', final: 'c' },
+        { final: 'n' }, // status and cursor position reports
+        { prefix: '?', final: 'n' },
+        { intermediates: '$', final: 'p' }, // mode requests
+        { prefix: '?', intermediates: '$', final: 'p' },
+      ]) term.parser.registerCsiHandler(q, swallow)
+      term.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, swallow)
+      for (const n of [4, 10, 11, 12]) term.parser.registerOscHandler(n, (d) => replaying && d.includes('?'))
+
       const show = (data: Uint8Array, seq: number) =>
         term.write(data, () => {
-          if (seq > (answered.get(id) ?? 0)) answered.set(id, seq)
+          // A view disposed before parsing never sent its replies.
+          if (!disposed && seq > (answered.get(id) ?? 0)) answered.set(id, seq)
         })
       const writeChunk = (c: TerminalChunk) => {
         if (writtenSeq === null || c.seq <= writtenSeq) return
@@ -282,7 +298,7 @@ function TerminalView({ id }: { id: string }) {
         else showExit(code)
       })
       const input = term.onData((d) => {
-        if (!exited && !muted) api.terminal.write(id, d).catch(() => undefined)
+        if (!exited) api.terminal.write(id, d).catch(() => undefined)
       })
       // Shift+Enter and Option+Enter insert a newline in Claude Code instead of
       // submitting: send ESC CR, the sequence its /terminal-setup binds. xterm
@@ -310,17 +326,17 @@ function TerminalView({ id }: { id: string }) {
         .attach(id)
         .then((a) => {
           if (disposed) return
-          // Replay what an earlier view already parsed with replies muted.
-          // The rest is answered: a new session's first query is still
-          // waiting, since the session starts before any view attaches.
+          // Replay what an earlier view already parsed with its queries
+          // swallowed. The rest is answered: a new session's first query is
+          // still waiting, since the session starts before any view attaches.
+          // xterm runs a write's callback before parsing the next write.
           const data = decode(a.data)
           const start = a.seq - data.length
           const seen = Math.min(Math.max((answered.get(id) ?? 0) - start, 0), data.length)
           if (seen > 0) {
-            muted = true
+            replaying = true
             term.write(data.subarray(0, seen), () => {
-              muted = false
-              term.focus() // after the mute, so a focus report reaches the program
+              replaying = false
             })
           }
           show(data.subarray(seen), a.seq)
@@ -332,7 +348,7 @@ function TerminalView({ id }: { id: string }) {
           // onResize fires only on a change; the PTY may still be at its
           // starting 80x24 or at another view's size.
           api.terminal.resize(id, term.cols, term.rows).catch(() => undefined)
-          if (seen === 0) term.focus()
+          term.focus()
         })
         .catch((e) => {
           if (!disposed) term.write(`\r\n[could not attach: ${String(e)}]\r\n`)
