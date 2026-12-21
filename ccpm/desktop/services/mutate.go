@@ -30,7 +30,11 @@ type CmdResult struct {
 // lock/keychain/atomic/validation logic rather than duplicating it. Interactive
 // flows that need OAuth (create/auth) are bridged to a Terminal (in-GUI OAuth is
 // deferred to v2).
-type MutateService struct{}
+type MutateService struct {
+	// Terminal lets Rename and Remove see the profile's embedded terminals. Set
+	// once in main; nil in tests that never start one.
+	Terminal *TerminalService
+}
 
 func NewMutate() *MutateService { return &MutateService{} }
 
@@ -128,11 +132,43 @@ func (s *MutateService) Clone(src, dst string) CmdResult { return runCCPM("clone
 
 // Rename renames a profile (migrates keychain + plugin paths).
 func (s *MutateService) Rename(oldName, newName string) CmdResult {
+	if msg := s.busy(oldName); msg != "" {
+		return CmdResult{Error: msg}
+	}
 	return runCCPM("rename", oldName, newName)
 }
 
 // Remove deletes a profile. Destructive — the UI confirms first.
-func (s *MutateService) Remove(name string) CmdResult { return runCCPM("remove", name, "--force") }
+func (s *MutateService) Remove(name string) CmdResult {
+	if msg := s.busy(name); msg != "" {
+		return CmdResult{Error: msg}
+	}
+	return runCCPM("remove", name, "--force")
+}
+
+// busy refuses a rename or remove while the profile has terminals running. A
+// session keeps the name and config dir it started with, and the Terminal tab
+// lists sessions by profile name, so it would run on where no tab reaches it.
+// Closing them is left to the user: each may be in the middle of a task.
+func (s *MutateService) busy(name string) string {
+	if s.Terminal == nil {
+		return ""
+	}
+	n := 0
+	for _, t := range s.Terminal.List() {
+		if t.Profile == name && t.Running {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf("close the running terminal of %q first", name)
+	default:
+		return fmt.Sprintf("close the %d running terminals of %q first", n, name)
+	}
+}
 
 // OpenFolder reveals the profile directory in the system file manager.
 func (s *MutateService) OpenFolder(name string) CmdResult {

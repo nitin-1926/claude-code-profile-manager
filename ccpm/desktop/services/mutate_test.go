@@ -126,3 +126,40 @@ func TestUserValuesStartingWithADashAreNotFlags(t *testing.T) {
 		}
 	}
 }
+
+// A terminal keeps the profile name it started with and the Terminal tab lists
+// sessions by name, so a rename or remove under a running one would leave it
+// running where no tab can reach it. Both refuse before reaching the CLI.
+func TestRenameAndRemoveRefuseWhileTerminalsRun(t *testing.T) {
+	name := syntheticProfile(t)
+	fakeCCPM(t, `echo "ran $1"`)
+	// In memory: these sessions are never spawned, so nothing may Close them.
+	ts := NewTerminal()
+	add := func(id, profile string, running bool) {
+		ts.sessions[id] = &termSession{id: id, info: TerminalSession{ID: id, Profile: profile, Running: running}}
+		ts.order = append(ts.order, id)
+	}
+	add("t1", name, true)
+	add("t2", "other", true)
+	add("t3", name, false) // exited: nothing left to strand
+	m := NewMutate()
+	m.Terminal = ts
+
+	if r := m.Rename(name, "renamed"); r.OK || r.Error != `close the running terminal of "synthetic" first` {
+		t.Errorf("Rename with one running terminal = %+v", r)
+	}
+	add("t4", name, true)
+	if r := m.Remove(name); r.OK || r.Error != `close the 2 running terminals of "synthetic" first` {
+		t.Errorf("Remove with two running terminals = %+v", r)
+	}
+
+	for _, id := range []string{"t1", "t4"} {
+		ts.sessions[id].info.Running = false
+	}
+	if r := m.Rename(name, "renamed"); !r.OK || r.Output != "ran rename\n" {
+		t.Errorf("Rename once its terminals exited = %+v", r)
+	}
+	if r := m.Remove(name); !r.OK || r.Output != "ran remove\n" {
+		t.Errorf("Remove once its terminals exited = %+v", r)
+	}
+}
