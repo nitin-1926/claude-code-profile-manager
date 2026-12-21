@@ -618,13 +618,16 @@ func TestImportBundleOldFormat(t *testing.T) {
 func TestExportBundlesOnlyAllowlistedEntries(t *testing.T) {
 	home, write := bundleSandbox(t)
 	src := filepath.Join(home, ".ccpm", "profiles", "src")
+	// src as it sits inside a JSON string: a Windows path's backslashes escaped.
+	q, _ := json.Marshal(src)
+	jsrc := string(q[1 : len(q)-1])
 	p := func(rel, content string) { write(".ccpm/profiles/src/"+rel, content) }
 	// Bundled.
-	p("settings.json", `{"model":"opus","env":{"API_TOKEN":"planted-settings-env"},"statusLine":{"type":"command","command":"`+src+`/statusline.sh"}}`)
+	p("settings.json", `{"model":"opus","env":{"API_TOKEN":"planted-settings-env"},"statusLine":{"type":"command","command":"`+jsrc+`/statusline.sh"}}`)
 	p("CLAUDE.md", "@~/.claude/CLAUDE.md\n")
 	p("output-styles/terse.md", "---\nname: Terse\ndescription: Short answers\n---\nAnswer in one line.\n")
-	p("plugins/installed_plugins.json", `{"version":2,"plugins":{"aiqrank@aiqrank":[{"scope":"user","installPath":"`+src+`/plugins/cache/aiqrank/aiqrank/1.0.0","version":"1.0.0","installedAt":"2026-12-01T10:00:00.000Z","lastUpdated":"2026-12-01T10:00:00.000Z"}]}}`)
-	p("plugins/known_marketplaces.json", `{"aiqrank":{"source":{"source":"github","repo":"aiqrank/aiqrank"},"installLocation":"`+src+`/plugins/marketplaces/aiqrank","lastUpdated":"2026-12-01T10:00:00.000Z"}}`)
+	p("plugins/installed_plugins.json", `{"version":2,"plugins":{"aiqrank@aiqrank":[{"scope":"user","installPath":"`+jsrc+`/plugins/cache/aiqrank/aiqrank/1.0.0","version":"1.0.0","installedAt":"2026-12-01T10:00:00.000Z","lastUpdated":"2026-12-01T10:00:00.000Z"}]}}`)
+	p("plugins/known_marketplaces.json", `{"aiqrank":{"source":{"source":"github","repo":"aiqrank/aiqrank"},"installLocation":"`+jsrc+`/plugins/marketplaces/aiqrank","lastUpdated":"2026-12-01T10:00:00.000Z"}}`)
 	write(".ccpm/share/skills/foo/SKILL.md", "skill body")
 	write(".ccpm/share/agents/bar.md", "agent body")
 	write(".ccpm/share/commands/deploy.md", "command body")
