@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import type { UpdateInfo, UpdateProgress } from '@/types'
 import { cn } from '@/lib/utils'
+import { ConfirmModal } from '@/components/ui/Modal'
 import { ArrowUpRight, Download, Loader2, Sparkles, X } from 'lucide-react'
 
 const PHASE_LABEL: Record<string, string> = {
@@ -21,6 +22,8 @@ export function UpdateToast() {
   const [installing, setInstalling] = useState(false)
   const [progress, setProgress] = useState<UpdateProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Running embedded sessions the update would end; non-zero opens the confirm.
+  const [running, setRunning] = useState(0)
 
   useEffect(() => {
     // Delay so the check never competes with first paint. Network/API failures
@@ -42,6 +45,20 @@ export function UpdateToast() {
 
   if (!info || !info.available || dismissed) return null
 
+  // Installing quits the app, and quitting closes every embedded terminal, so
+  // ask first when Claude is still running in one, the way closing a single
+  // running terminal does.
+  async function requestInstall() {
+    setError(null)
+    try {
+      const n = (await api.terminal.list()).filter((s) => s.running).length
+      if (n > 0) setRunning(n)
+      else await install()
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+
   async function install() {
     setInstalling(true)
     setError(null)
@@ -54,9 +71,10 @@ export function UpdateToast() {
     }
   }
 
+  const one = running === 1
   return (
-    <div aria-live="polite">
-      <div className="overflow-hidden rounded-xl border border-primary/40 bg-popover shadow-xl">
+    <div>
+      <div aria-live="polite" className="overflow-hidden rounded-xl border border-primary/40 bg-popover shadow-xl">
         <div className="flex items-start gap-2.5 p-3.5">
           <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
             <Sparkles className="size-4" />
@@ -98,7 +116,7 @@ export function UpdateToast() {
             ) : (
               <div className="mt-3 flex items-center gap-2">
                 <button
-                  onClick={() => void install()}
+                  onClick={() => void requestInstall()}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Download className="size-3.5" />
@@ -118,6 +136,17 @@ export function UpdateToast() {
           </div>
         </div>
       </div>
+      <ConfirmModal
+        open={running > 0}
+        title={one ? 'End the running session?' : 'End running sessions?'}
+        message={`${running} Claude ${one ? 'session is' : 'sessions are'} still running in the app. Updating closes ${one ? 'it' : 'them'}. Update now?`}
+        confirmLabel="Update now"
+        onCancel={() => setRunning(0)}
+        onConfirm={() => {
+          setRunning(0)
+          void install()
+        }}
+      />
     </div>
   )
 }
