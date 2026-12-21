@@ -231,6 +231,60 @@ func TestTerminalAttachReplaysWhatTheEventsCarried(t *testing.T) {
 	}
 }
 
+// Output arrives in many small reads; it must leave in far fewer events, with
+// nothing lost, reordered or repeated, and the exit after the last of it. The
+// writes are a millisecond apart, so each one's tty echo is its own read.
+func TestTerminalBatchesSmallReadsIntoFewEvents(t *testing.T) {
+	ts, ev := testTerminal(t, "cat")
+	s := start(t, ts, syntheticProfile(t))
+	const writes = 200
+	for range writes {
+		if err := ts.Write(s.ID, "x"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// End the line so cat prints it, then EOF so it exits.
+	if err := ts.Write(s.ID, "\n\x04"); err != nil {
+		t.Fatal(err)
+	}
+	// Running turns false just before the exit event is emitted, so wait for
+	// the event itself.
+	eventually(t, "the exit event", func() bool { return ev.has("terminal:exit:" + s.ID) })
+	out, a := scrollback(t, ts, s.ID)
+	if strings.Count(out, "x") != 2*writes {
+		t.Fatalf("scrollback = %q, want every x echoed and printed back", out)
+	}
+
+	ev.mu.Lock()
+	chunks := ev.chunks[s.ID]
+	names := slices.Clone(ev.names)
+	ev.mu.Unlock()
+	if len(chunks) >= writes/2 {
+		t.Errorf("%d events for %d writes: output is not batched", len(chunks), writes)
+	}
+	var all strings.Builder
+	var seq int64
+	for _, c := range chunks {
+		b, _ := base64.StdEncoding.DecodeString(c.Data)
+		if c.Seq != seq+int64(len(b)) {
+			t.Fatalf("chunk seq %d after %d with %d bytes: not contiguous", c.Seq, seq, len(b))
+		}
+		seq = c.Seq
+		all.Write(b)
+	}
+	if all.String() != out || seq != a.Seq {
+		t.Errorf("events carried %q (seq %d), scrollback holds %q (seq %d)", all.String(), seq, out, a.Seq)
+	}
+	exit := slices.Index(names, "terminal:exit:"+s.ID)
+	for i, n := range names {
+		if n == "terminal:data:"+s.ID && i > exit {
+			t.Errorf("a data event came after the exit event: %v", names)
+			break
+		}
+	}
+}
+
 func TestTerminalScrollbackIsBounded(t *testing.T) {
 	ts, _ := testTerminal(t, "/bin/sh", "-c", `head -c 10000 /dev/zero | tr '\0' x; printf END`)
 	ts.scrollback = 1024

@@ -61,6 +61,12 @@ const (
 	// terminalDrain is how long an exited session waits for its last output
 	// before closing the PTY under a grandchild that still holds it open.
 	terminalDrain = 500 * time.Millisecond
+	// terminalFlushDelay and terminalFlushBytes batch PTY output into events. A
+	// macOS PTY read returns at most 1 KiB and every event is a script run on the
+	// webview's main queue, so 20 MB of output was ~166k of them. A batch goes
+	// out 8 ms after its first byte, inside one frame, or once 32 KiB is waiting.
+	terminalFlushDelay = 8 * time.Millisecond
+	terminalFlushBytes = 32 << 10
 
 	errNoTerminal = "no such terminal session"
 )
@@ -181,30 +187,71 @@ func (t *TerminalService) Start(name, cwd string, args []string) (TerminalSessio
 	return s.snapshot(), nil
 }
 
-// read copies PTY output into the scrollback and out to the frontend.
+// read copies PTY output into the scrollback and out to the frontend, in
+// batches (see terminalFlushDelay).
 func (t *TerminalService) read(s *termSession) {
 	defer close(s.readDone)
-	buf := make([]byte, 32<<10)
-	for {
-		n, err := s.ptmx.Read(buf)
-		if n > 0 {
-			s.mu.Lock()
-			s.buf = append(s.buf, buf[:n]...)
-			if over := len(s.buf) - t.scrollback; over > 0 {
-				// ponytail: reslice + append realloc keeps memory under ~2x the
-				// bound; a true ring only matters if that copy ever shows up.
-				s.buf = s.buf[over:]
+	// Read blocks, so it runs on its own goroutine and this loop alone commits
+	// and emits: batches reach the view in seq order. A view drops a chunk at or
+	// below the seq it has written, so two emits crossing would lose output.
+	reads := make(chan []byte, 64)
+	go func() {
+		defer close(reads)
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := s.ptmx.Read(buf)
+			if n > 0 {
+				reads <- slices.Clone(buf[:n])
 			}
-			s.seq += int64(n)
-			seq := s.seq
-			s.mu.Unlock()
-			// Encoded here, before buf is reused by the next Read.
-			t.emit("terminal:data:"+s.id, terminalChunk{Data: base64.StdEncoding.EncodeToString(buf[:n]), Seq: seq})
+			if err != nil {
+				return
+			}
 		}
-		if err != nil {
-			return
+	}()
+	var pending []byte
+	var due <-chan time.Time
+	for {
+		select {
+		case b, ok := <-reads:
+			if !ok {
+				// Before readDone, so the exit line wait emits stays last.
+				t.commit(s, pending)
+				return
+			}
+			if len(pending) == 0 {
+				due = time.After(terminalFlushDelay)
+			}
+			pending = append(pending, b...)
+			if len(pending) < terminalFlushBytes {
+				continue
+			}
+		case <-due:
 		}
+		t.commit(s, pending)
+		pending, due = pending[:0], nil
 	}
+}
+
+// commit adds one batch to the scrollback and sends it as one event. Pending
+// bytes stay out of s.buf until then, and the batch goes in whole under s.mu,
+// so an Attach snapshot holds all of it (the view drops the event by its seq)
+// or none of it; never part, which the view would print twice.
+func (t *TerminalService) commit(s *termSession, b []byte) {
+	if len(b) == 0 {
+		return
+	}
+	s.mu.Lock()
+	s.buf = append(s.buf, b...)
+	if over := len(s.buf) - t.scrollback; over > 0 {
+		// ponytail: reslice + append realloc keeps memory under ~2x the
+		// bound; a true ring only matters if that copy ever shows up.
+		s.buf = s.buf[over:]
+	}
+	s.seq += int64(len(b))
+	seq := s.seq
+	s.mu.Unlock()
+	// Encoded here, before the caller reuses b for the next batch.
+	t.emit("terminal:data:"+s.id, terminalChunk{Data: base64.StdEncoding.EncodeToString(b), Seq: seq})
 }
 
 // wait reaps the child so it never lingers as a zombie, then records the exit.
