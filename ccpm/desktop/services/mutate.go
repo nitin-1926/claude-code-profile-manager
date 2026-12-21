@@ -475,8 +475,9 @@ end tell`, full)
 // Split out of terminal() so the quoting tests can exercise the real thing. They
 // used to call a copy of these lines living in the test file, which cannot catch
 // a change to the original: a reviewer deleted the shellQuote around workdir —
-// a live command injection, since Resume passes a directory read out of on-disk
-// JSON — and all five tests stayed green.
+// a live command injection while Resume still passed a directory read out of
+// on-disk JSON through here — and all five tests stayed green. Resume now runs in
+// the embedded terminal with argv, so every caller passes an empty workdir.
 func composeCommand(bin, workdir string, args ...string) string {
 	quoted := make([]string, 0, len(args)+1)
 	for _, a := range append([]string{bin}, args...) {
