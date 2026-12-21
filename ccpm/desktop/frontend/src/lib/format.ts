@@ -40,12 +40,19 @@ export function money(n: number): string {
   return '$' + (n / 1_000_000).toFixed(1) + 'M'
 }
 
-/** A window's renewal in local time: "15:45" today, "Sat 15:45" otherwise. Matches the CLI. */
+/**
+ * A window's renewal in local time: "15:45" today, "Sat 15:45" within the week. Matches the CLI,
+ * including the date on a renewal a week out that falls on today's weekday, where a bare
+ * "Sat 09:55" read at Sat 10:00 looks like earlier today.
+ */
 export function renewal(unixSeconds: number): string {
   const at = new Date(unixSeconds * 1000)
+  const now = new Date()
   const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
-  if (at.toDateString() === new Date().toDateString()) return time
-  return `${at.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
+  if (at.toDateString() === now.toDateString()) return time
+  const day: Intl.DateTimeFormatOptions =
+    at.getDay() === now.getDay() ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'short' }
+  return `${at.toLocaleDateString(undefined, day)} ${time}`
 }
 
 /** Minutes → "2h 45m" / "45m". */

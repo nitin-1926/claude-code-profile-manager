@@ -147,8 +147,10 @@ func WindowName(key string) string {
 }
 
 // FormatRenewal renders when a window renews in now's zone: "15:45" today, "Sat
-// 15:45" otherwise. A 7-day window is never far enough out for a weekday to be
-// ambiguous. Empty when no reset clock was reported.
+// 15:45" within the week. A 7-day window can renew on today's weekday a week
+// out, where "Sat 09:55" read at Sat 10:00 looks like earlier today, so that
+// one gets the date in the status line's form: "Sat 14 Nov 09:55". Empty when
+// no reset clock was reported.
 func FormatRenewal(resetsAt int64, now time.Time) string {
 	if resetsAt <= 0 {
 		return ""
@@ -156,6 +158,9 @@ func FormatRenewal(resetsAt int64, now time.Time) string {
 	at := time.Unix(resetsAt, 0).In(now.Location())
 	if at.Year() == now.Year() && at.YearDay() == now.YearDay() {
 		return at.Format("15:04")
+	}
+	if at.Weekday() == now.Weekday() {
+		return at.Format("Mon 2 Jan 15:04")
 	}
 	return at.Format("Mon 15:04")
 }

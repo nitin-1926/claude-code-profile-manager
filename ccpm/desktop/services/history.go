@@ -352,15 +352,16 @@ func (s *HistoryService) ToolBody(profile, sessionID, relPath, turnUUID string, 
 	return HistoryToolBody{Body: body, FullBytes: full, Truncated: truncated}, nil
 }
 
-// safeSessionID admits a session id to the shell only if it is built from
-// characters that cannot mean anything to it.
+// safeSessionID admits a session id only if it is built from characters that
+// cannot mean anything as an argument: no leading '-' that ccpm or claude would
+// read as a flag, nothing a path or shell could act on. The id reaches
+// `ccpm run` as its own argv element, never through a shell.
 //
 // A session id is read out of on-disk JSON and a profile directory can be
 // shared or restored, so it is untrusted input. This is deliberately not a
 // strict UUID pattern even though every id observed is one: if Claude Code ever
 // changes the format, a UUID gate silently breaks Resume, whereas this gate
-// keeps working and still admits nothing a shell could act on. It is
-// defence-in-depth on top of shellQuote, not a replacement for it.
+// keeps working.
 var safeSessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // Resume reopens a past session in an embedded terminal, in the directory it
@@ -419,7 +420,13 @@ func (s *HistoryService) OpenInProfile(source, target, sessionID string) (Termin
 	); err != nil {
 		return TerminalSession{}, err
 	}
-	return s.Resume(target, sessionID)
+	// The copy is already made, so a refusal from here on (most likely a
+	// directory that no longer exists) must say so: retrying would only repeat it.
+	t, err := s.Resume(target, sessionID)
+	if err != nil {
+		return t, fmt.Errorf("the session was copied to %q but could not be resumed there: %w", target, err)
+	}
+	return t, nil
 }
 
 // forgetTombstoneLocked removes a consumed tombstone. Caller holds s.mu.

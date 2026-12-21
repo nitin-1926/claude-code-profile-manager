@@ -531,8 +531,13 @@ func TestOpenInProfilePortsThenResumesInTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := h.OpenInProfile(name, "labs", id); err == nil || err.Error() != "that session's directory no longer exists: "+gone {
+	// It also says the copy was made, since a retry would only repeat the refusal.
+	const copied = `the session was copied to "labs" but could not be resumed there: `
+	if _, err := h.OpenInProfile(name, "labs", id); err == nil || err.Error() != copied+"that session's directory no longer exists: "+gone {
 		t.Fatalf("OpenInProfile = %v, want Resume's missing-directory refusal from the target", err)
+	}
+	if _, err := h.OpenInProfile(name, "labs", id); err == nil || !strings.HasPrefix(err.Error(), copied) {
+		t.Errorf("retry = %v, want the same copied-but-not-resumed refusal", err)
 	}
 	if _, err := os.Stat(filepath.Join(labs, "projects", filepath.FromSlash(rel))); err != nil {
 		t.Errorf("the transcript was not copied: %v", err)

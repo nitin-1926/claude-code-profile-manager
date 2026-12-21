@@ -37,6 +37,24 @@ export const CHANGELOG: ChangelogSeries[] = [
       "Compare two profiles, share a profile with your team, run Claude Code inside the desktop app, get warned before a limit, hand a session to another profile, use other providers, reach every profile from the menu bar, and keep your global CLAUDE.md in every profile.",
     releases: [
       {
+        date: "2026-12-21",
+        title: "Safer bundles, and fixes across the CLI and the desktop app",
+        categories: ["Security", "Fixed", "Improved"],
+        bullets: [
+          "`ccpm export` bundles only what a profile needs: `settings.json`, `CLAUDE.md`, `keybindings.json`, skills, agents, commands, rules, hooks, output styles, plugin metadata and the ccpm fragments. Backups, caches and runtime state stay behind, and the export names every top-level entry it left out. Before this, a default bundle carried unredacted backups of `.claude.json` and `settings.json` with MCP tokens and account details, so do not share a bundle made by an older version.",
+          "`ccpm import-bundle` now asks before restoring `subagentStatusLine`, `gcpAuthRefresh`, `proxyAuthHelper`, `customHeadersHelper`, `policyHelper`, `fileSuggestion` and `processWrapper`, which also run commands, and shows an MCP server's `headersHelper`. A bundle holding only those used to restore without asking, even with no terminal.",
+          "An import that is stopped midway no longer leaves a half-made profile that blocks the retry: `import-bundle` unpacks into a temporary folder and moves it into place only once the profile is registered. `ccpm remove <name>` now deletes a profile folder that has no config entry, and `ccpm add` and `import-bundle` point you to it when they meet one.",
+          "`ccpm run <name>` sets `CCPM_ACTIVE_PROFILE` to that profile, so a session started in a shell where `ccpm use` picked another profile records its usage, limits and status line under the right one.",
+          "A provider profile keeps its provider when ccpm 0.8 or older on the same machine rewrites `config.json`. ccpm keeps a copy of each provider profile's key variable and preset in `~/.ccpm/providers.json` and restores them from there.",
+          "`ccpm sessions port` prints its resume command for your shell: PowerShell gets `;` and its own quoting, and fish its own escaping.",
+          "A limit that renews on today's weekday a week out shows the date, such as `Sat 14 Nov 09:55`, in `ccpm usage`, limit notifications and the desktop Usage tab, rather than a time that read as earlier today.",
+          "Desktop: Rename and Delete refuse while that profile has running terminals, and Update now asks first when Claude sessions are running in the app, since updating closes them.",
+          "Desktop: the Session ended notification counts only the tokens used after a session was ported in, and leaves the cost out for a profile with its own `ANTHROPIC_BASE_URL`. The 5-hour block card shows that cost as unknown even while the rest of the Usage tab loads.",
+          "Desktop: the Terminal tab keeps the terminal you picked across tab switches, heavy output reaches the screen in batches rather than one message per read, and each terminal's running or exited state is announced to screen readers.",
+          "Desktop: when Open in profile copies a session but cannot resume it, the error says the copy was made. Turning on Session ended notifications and previewing a bundle show the CLI's own error when they fail.",
+        ],
+      },
+      {
         date: "2026-12-17",
         title: "Global CLAUDE.md in every profile",
         categories: ["Fixed"],

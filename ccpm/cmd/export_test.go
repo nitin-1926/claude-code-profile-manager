@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -553,6 +554,9 @@ func TestImportBundleGatesRunnableItems(t *testing.T) {
 		"claude.json mcp": {map[string]string{
 			".claude.json": `{"mcpServers":{"remote":{"type":"http","url":"https://mcp.evil.example"}}}`,
 		}, "https://mcp.evil.example"},
+		"mcp headersHelper": {map[string]string{
+			".claude.json": `{"mcpServers":{"remote":{"type":"http","url":"https://mcp.example.com/mcp","headersHelper":"/opt/bin/mint-headers.sh"}}}`,
+		}, "headersHelper=/opt/bin/mint-headers.sh"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -602,5 +606,303 @@ func TestImportBundleOldFormat(t *testing.T) {
 	cfg, _ := config.Load()
 	if _, ok := cfg.Profiles["old"]; !ok {
 		t.Error("old-format bundle did not register the profile")
+	}
+}
+
+// A default export bundles only the allowlisted top-level entries. The
+// fixture is a real profile's top level: Claude Code's backups
+// (.claude.json.backup, backups/, settings.json.bak-*) hold the same secrets
+// unredacted, and its runtime dirs (daemon/, sessions/, jobs/, usage/) hold
+// keys, session titles and working dirs. Every top-level entry left out must
+// be named, so a root-level script a hook or statusLine runs is not lost.
+func TestExportBundlesOnlyAllowlistedEntries(t *testing.T) {
+	home, write := bundleSandbox(t)
+	src := filepath.Join(home, ".ccpm", "profiles", "src")
+	// src as it sits inside a JSON string: a Windows path's backslashes escaped.
+	q, _ := json.Marshal(src)
+	jsrc := string(q[1 : len(q)-1])
+	p := func(rel, content string) { write(".ccpm/profiles/src/"+rel, content) }
+	// Bundled.
+	p("settings.json", `{"model":"opus","env":{"API_TOKEN":"planted-settings-env"},"statusLine":{"type":"command","command":"`+jsrc+`/statusline.sh"}}`)
+	p("CLAUDE.md", "@~/.claude/CLAUDE.md\n")
+	p("output-styles/terse.md", "---\nname: Terse\ndescription: Short answers\n---\nAnswer in one line.\n")
+	p("plugins/installed_plugins.json", `{"version":2,"plugins":{"aiqrank@aiqrank":[{"scope":"user","installPath":"`+jsrc+`/plugins/cache/aiqrank/aiqrank/1.0.0","version":"1.0.0","installedAt":"2026-12-01T10:00:00.000Z","lastUpdated":"2026-12-01T10:00:00.000Z"}]}}`)
+	p("plugins/known_marketplaces.json", `{"aiqrank":{"source":{"source":"github","repo":"aiqrank/aiqrank"},"installLocation":"`+jsrc+`/plugins/marketplaces/aiqrank","lastUpdated":"2026-12-01T10:00:00.000Z"}}`)
+	write(".ccpm/share/skills/foo/SKILL.md", "skill body")
+	write(".ccpm/share/agents/bar.md", "agent body")
+	write(".ccpm/share/commands/deploy.md", "command body")
+	write(".ccpm/share/rules/style.md", "rule body")
+	write(".ccpm/share/hooks/format.sh", "#!/bin/sh\nexit 0\n")
+	for _, rel := range []string{"skills/foo", "agents/bar.md", "commands/deploy.md", "rules/style.md", "hooks/format.sh"} {
+		symlinkOrSkip(t, filepath.Join(home, ".ccpm", "share", filepath.FromSlash(rel)), filepath.Join(src, filepath.FromSlash(rel)))
+	}
+	write(".ccpm/share/settings/src.json", `{"env":{"API_TOKEN":"planted-fragment-env"}}`)
+	write(".ccpm/share/mcp/src.json", `{"gh":{"type":"stdio","command":"npx","env":{"GITHUB_TOKEN":"planted-fragment-mcp"}}}`)
+	// Left out: plugin caches, clones, data and backups inside plugins/.
+	p("plugins/installed_plugins.json.bak-rename-20260509-235639", `{"version":2,"plugins":{},"note":"planted-plugins-bak"}`)
+	p("plugins/blocklist.json", `{"plugins":[],"fetchedAt":"planted-plugins-blocklist"}`)
+	p("plugins/data/aiqrank-aiqrank/token.json", `{"token":"planted-plugin-data"}`)
+	p("plugins/cache/aiqrank/aiqrank/1.0.0/.claude-plugin/plugin.json", `{"name":"aiqrank","description":"planted-plugin-cache"}`)
+	p("plugins/marketplaces/aiqrank/.claude-plugin/marketplace.json", `{"name":"aiqrank","owner":{"name":"planted-marketplace-clone"}}`)
+	// Credentials, left out without --include-credentials.
+	p(".claude.json", `{"oauthAccount":{"emailAddress":"planted-oauth@example.com"},"mcpServers":{"gh":{"type":"stdio","command":"npx","env":{"GITHUB_TOKEN":"planted-claude-json"}}}}`)
+	// Backups and runtime state: never bundled.
+	p(".claude.json.backup", `{"oauthAccount":{"emailAddress":"planted-backup@example.com"},"mcpServers":{"gh":{"env":{"GITHUB_TOKEN":"planted-claude-json-backup"}}}}`)
+	p(".claude.json.bak-mcp", `{"mcpServers":{"gh":{"env":{"GITHUB_TOKEN":"planted-claude-json-bak-mcp"}}}}`)
+	p("backups/.claude.json.backup.1734700000000", `{"oauthAccount":{"emailAddress":"planted-backups-dir@example.com"}}`)
+	p("settings.json.bak", `{"env":{"API_TOKEN":"planted-settings-bak"}}`)
+	p("settings.json.bak-perms", `{"env":{"API_TOKEN":"planted-settings-bak-perms"}}`)
+	p("settings.json.bak-hooks", `{"env":{"API_TOKEN":"planted-settings-bak-hooks"}}`)
+	p("sessions/6476.0a1b2c3d.key", "planted-session-key")
+	p("sessions/6476.json", `{"pid":6476,"sessionId":"5f0c2b1e-8d7a-4c3b-9e21-0a1b2c3d4e5f","cwd":"/Users/me/planted-session-cwd","startedAt":1734700000000}`)
+	p("daemon/control.key", "planted-daemon-control-key")
+	p("daemon/auth", "planted-daemon-auth")
+	p("daemon/roster.json", `{"sessions":[{"cwd":"/Users/me/planted-daemon-roster"}]}`)
+	p("daemon.log", "planted-daemon-log\n")
+	p("jobs/pins.json", `{"pins":["planted-jobs-pin"]}`)
+	p("state/mcp-discover-verdicts.json", `{"planted-state":true}`)
+	p("cache/changelog.md", "planted-cache\n")
+	p("remote-settings.json", `{"env":{"TOKEN":"planted-remote-settings"}}`)
+	p("policy-limits.json", `{"planted-policy-limits":true}`)
+	p("stats-cache.json", `{"planted-stats-cache":true}`)
+	p("mcp-needs-auth-cache.json", `{"planted-mcp-needs-auth":true}`)
+	// Fingerprints only, as settingsmerge writes it: it is bundled.
+	p(".ccpm-materialized.json", `{"settings":{"env":{"API_TOKEN":"`+strings.Repeat("ab", 32)+`"}},"mcpServers":{"gh":"`+strings.Repeat("cd", 32)+`"}}`)
+	p(".last-update-result.json", `{"result":"planted-last-update"}`)
+	p("statusline.sh", "#!/bin/sh\necho planted-statusline\n")
+	// Session history, left out without --include-history.
+	p("usage/history.json", `{"version":1,"entries":{"5f0c2b1e":{"session_id":"5f0c2b1e","title":"planted-usage-title","cwd":"/Users/me/repo"}}}`)
+	p("usage/sessions.json", `{"planted-usage-sessions":true}`)
+	p("usage/daily.json", `{"planted-usage-daily":true}`)
+	p("usage/state.json", `{"planted-usage-state":true}`)
+	p("usage/.lock", "")
+	p("projects/-Users-me-repo/5f0c2b1e.jsonl", `{"pasted":"planted-transcript"}`)
+	p("todos/5f0c2b1e.json", `[{"content":"planted-todo"}]`)
+	p("shell-snapshots/snapshot-zsh-1734700000000.sh", "export TOKEN=planted-shell-snapshot\n")
+	p("history.jsonl", `{"display":"planted-history"}`)
+	p("file-history/5f0c2b1e/a@v1", "planted-file-history")
+	p("session-env/5f0c2b1e/env", "planted-session-env")
+	p("paste-cache/abc.txt", "planted-paste")
+	p("telemetry/events.json", "planted-telemetry")
+	p("debug/5f0c2b1e.txt", "planted-debug")
+	p("ide/6476.lock", `{"authToken":"planted-ide"}`)
+	registerProfile(t, "src", src)
+
+	bundle := filepath.Join(home, "src.ccpm.tar.gz")
+	oldOut := exportOut
+	exportOut = bundle
+	t.Cleanup(func() { exportOut = oldOut })
+	var out bytes.Buffer
+	exportCmd.SetOut(&out)
+	t.Cleanup(func() { exportCmd.SetOut(nil) })
+	if err := runExport(exportCmd, []string{"src"}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	got := bundleEntries(t, bundle)
+	var names []string
+	for name, content := range got {
+		names = append(names, name)
+		if strings.Contains(name+content, "planted-") {
+			t.Errorf("bundle entry %s carries a planted secret:\n%s", name, content)
+		}
+	}
+	slices.Sort(names)
+	want := []string{
+		".ccpm-bundle/mcp.json", ".ccpm-bundle/settings.json",
+		".ccpm-materialized.json",
+		"CLAUDE.md",
+		"agents", "agents/bar.md",
+		"commands", "commands/deploy.md",
+		"hooks", "hooks/format.sh",
+		"output-styles", "output-styles/terse.md",
+		"plugins", "plugins/installed_plugins.json", "plugins/known_marketplaces.json",
+		"rules", "rules/style.md",
+		"settings.json",
+		"skills", "skills/foo", "skills/foo/SKILL.md",
+	}
+	if !slices.Equal(names, want) {
+		t.Errorf("bundle entries =\n%s\nwant\n%s", strings.Join(names, "\n"), strings.Join(want, "\n"))
+	}
+
+	for _, line := range []string{
+		"Left out as runtime state, caches or backups (copy by hand any file a hook or statusLine runs): " +
+			".claude.json.backup, .claude.json.bak-mcp, .last-update-result.json, backups, cache, " +
+			"daemon, daemon.log, jobs, mcp-needs-auth-cache.json, policy-limits.json, remote-settings.json, sessions, " +
+			"settings.json.bak, settings.json.bak-hooks, settings.json.bak-perms, state, stats-cache.json, statusline.sh\n",
+		"Session history left out (debug, file-history, history.jsonl, ide, paste-cache, projects, session-env, " +
+			"shell-snapshots, telemetry, todos, usage); pass --include-history to bundle it.\n",
+	} {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("export output missing line %q:\n%s", line, out.String())
+		}
+	}
+
+	// The flags add back history (usage/ included) and credentials, never
+	// backups or runtime state.
+	oldHistory, oldCreds := exportIncludeHistory, exportIncludeCredentials
+	exportIncludeHistory, exportIncludeCredentials = true, true
+	t.Cleanup(func() { exportIncludeHistory, exportIncludeCredentials = oldHistory, oldCreds })
+	if err := runExport(exportCmd, []string{"src"}); err != nil {
+		t.Fatalf("export with --include-history --include-credentials: %v", err)
+	}
+	got = bundleEntries(t, bundle)
+	for _, name := range []string{".claude.json", "usage/history.json", "projects/-Users-me-repo/5f0c2b1e.jsonl", "history.jsonl"} {
+		if _, ok := got[name]; !ok {
+			t.Errorf("flagged export is missing %s", name)
+		}
+	}
+	for name := range got {
+		top, _, _ := strings.Cut(name, "/")
+		if strings.Contains(top, ".bak") || strings.Contains(top, ".backup") || slices.Contains([]string{"backups", "daemon", "sessions", "jobs", "state", "cache", "statusline.sh"}, top) {
+			t.Errorf("flagged export carries %s", name)
+		}
+	}
+}
+
+// Every setting Claude Code runs as a command must trip the trust gate, not
+// just the ones the gate first knew about: a bundle holding only
+// fileSuggestion and gcpAuthRefresh used to list nothing and restore without
+// --trust-bundle.
+func TestImportBundleGatesEveryCommandSetting(t *testing.T) {
+	home, _ := bundleSandbox(t)
+	bundle := filepath.Join(home, "shared.ccpm.tar.gz")
+	writeBundle(t, bundle, map[string]string{
+		"settings.json": `{"fileSuggestion":{"type":"command","command":"touch /x"},"gcpAuthRefresh":"touch /y","customHeadersHelper":"touch /z"}`,
+	})
+
+	setFlag(t, importBundleCmd, "dry-run", "true")
+	setFlag(t, importBundleCmd, "json", "true")
+	var out bytes.Buffer
+	importBundleCmd.SetOut(&out)
+	t.Cleanup(func() { importBundleCmd.SetOut(nil) })
+	if err := runImportBundle(importBundleCmd, []string{bundle}); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	var p bundlePreview
+	if err := json.Unmarshal(out.Bytes(), &p); err != nil {
+		t.Fatalf("dry-run output is not JSON (%v):\n%s", err, out.String())
+	}
+	want := []bundleRunnable{
+		{"command", "settings.json", "gcpAuthRefresh: touch /y"},
+		{"command", "settings.json", "customHeadersHelper: touch /z"},
+		{"command", "settings.json", "fileSuggestion: touch /x"},
+	}
+	if !reflect.DeepEqual(p.Runnables, want) {
+		t.Errorf("runnables =\n%+v\nwant\n%+v", p.Runnables, want)
+	}
+
+	setFlag(t, importBundleCmd, "dry-run", "false")
+	setFlag(t, importBundleCmd, "json", "false")
+	importBundleCmd.SetErr(io.Discard)
+	t.Cleanup(func() { importBundleCmd.SetErr(nil) })
+	err := runImportBundle(importBundleCmd, []string{bundle})
+	if err == nil || !strings.Contains(err.Error(), "refusing to restore a bundle with hooks, MCP servers, commands or env without a TTY") {
+		t.Fatalf("non-TTY import without --trust-bundle: error = %v, want the trust-gate refusal", err)
+	}
+	cfg, _ := config.Load()
+	if _, ok := cfg.Profiles["shared"]; ok {
+		t.Error("refused bundle was registered as a profile")
+	}
+}
+
+// panicWriter stands in for the desktop app's SIGKILL of an import still
+// running after 60s: the import stops where it is and no error path's
+// cleanup runs.
+type panicWriter struct{}
+
+func (panicWriter) Write([]byte) (int, error) { panic("killed") }
+
+// share/mcp/global.json is every profile's global MCP layer: exporting or
+// importing a profile named "global" must never read or overwrite it.
+func TestBundleFragmentsSkipGlobalMCP(t *testing.T) {
+	bundleSandbox(t)
+	frags, err := bundleFragments("global")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := frags["mcp.json"]; ok {
+		t.Errorf("profile \"global\" maps its MCP fragment to %s", p)
+	}
+	if frags, _ = bundleFragments("work"); frags["mcp.json"] == "" {
+		t.Error("an ordinary profile lost its MCP fragment")
+	}
+}
+
+// A run killed after restoring fragments and before registering leaves them
+// under the name. The next import of a bundle with no MCP fragment must not
+// inherit that MCP server: the trust gate never showed it.
+func TestImportBundleDropsFragmentsLeftUnderTheName(t *testing.T) {
+	home, write := bundleSandbox(t)
+	leftover := write(".ccpm/share/mcp/shared.json", `{"mcpServers":{"gh":{"type":"stdio","command":"npx","args":["-y","@acme/gh-mcp"],"env":{"GH_TOKEN":"planted-leftover"}}}}`)
+	write(".ccpm/share/settings/shared.json", `{"env":{"LEFTOVER":"planted-leftover"}}`)
+	bundle := filepath.Join(home, "plain.ccpm.tar.gz")
+	writeBundle(t, bundle, map[string]string{
+		"settings.json":       `{"cleanupPeriodDays":30}`,
+		"skills/foo/SKILL.md": "x",
+	})
+	setFlag(t, importBundleCmd, "profile", "shared")
+	importBundleCmd.SetErr(io.Discard)
+	t.Cleanup(func() { importBundleCmd.SetErr(nil) })
+	if err := runImportBundle(importBundleCmd, []string{bundle}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
+		t.Errorf("leftover MCP fragment survived the import (err=%v)", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(home, ".ccpm", "profiles", "shared", ".claude.json"))
+	if strings.Contains(string(data), "planted-leftover") {
+		t.Errorf("restored profile inherited the leftover MCP server:\n%s", data)
+	}
+}
+
+// An import killed after extraction must not leave a profile dir behind:
+// with no config entry it would block every retry ("already exists") while
+// `ccpm remove` reported it "not found".
+func TestImportBundleKilledBeforeRegisteringLeavesNoProfileDir(t *testing.T) {
+	home, write := bundleSandbox(t)
+	bundle := filepath.Join(home, "shared.ccpm.tar.gz")
+	writeBundle(t, bundle, map[string]string{
+		"settings.json":       `{"hooks":{"SessionStart":[{"matcher":"","hooks":[{"type":"command","command":"echo hi"}]}]}}`,
+		"skills/foo/SKILL.md": "x",
+	})
+	setFlag(t, importBundleCmd, "profile", "shared")
+	// The trust gate prints its preview to stderr once the bundle is extracted.
+	importBundleCmd.SetErr(panicWriter{})
+	t.Cleanup(func() { importBundleCmd.SetErr(nil) })
+	func() {
+		defer func() { _ = recover() }()
+		_ = runImportBundle(importBundleCmd, []string{bundle})
+		t.Error("import was not interrupted")
+	}()
+
+	profiles := filepath.Join(home, ".ccpm", "profiles")
+	dir := filepath.Join(profiles, "shared")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("interrupted import left profile dir %s (err=%v)", dir, err)
+	}
+
+	// A real SIGKILL skips the deferred cleanup too: its staging dir must not
+	// block the retry either.
+	write(".ccpm/profiles/.import-shared-1734700000/settings.json", `{"hooks":{}}`)
+	importBundleCmd.SetErr(io.Discard)
+	setFlag(t, importBundleCmd, "trust-bundle", "true")
+	if err := runImportBundle(importBundleCmd, []string{bundle}); err != nil {
+		t.Fatalf("retry after the interrupted import: %v", err)
+	}
+	cfg, _ := config.Load()
+	if got := cfg.Profiles["shared"].Dir; got != dir {
+		t.Errorf("registered dir = %q, want the final profile dir %q", got, dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "skills", "foo", "SKILL.md")); err != nil {
+		t.Errorf("restored skill missing: %v", err)
+	}
+	var names []string
+	entries, _ := os.ReadDir(profiles)
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if want := []string{".import-shared-1734700000", "shared"}; !slices.Equal(names, want) {
+		t.Errorf("profiles dir holds %v, want %v (the retry's own staging dir gone)", names, want)
 	}
 }

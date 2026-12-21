@@ -3,6 +3,7 @@ package transcript
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -203,7 +204,8 @@ func BuildIndex(profileDir string) (*Index, error) {
 			slices.Equal(prev.SubPaths, subRels) && stillAt(profileDir, prev.RelPath, rel) {
 			return nil // unchanged since last build
 		}
-		meta, err := scanWithSubagents(abs, subs)
+		// No floor: History shows the whole conversation, ported prefix included.
+		meta, err := scanWithSubagents(abs, subs, nil)
 		if err != nil {
 			return nil
 		}
@@ -398,15 +400,27 @@ type Meta struct {
 // ByModel is a genuine per-model tally, so a session's cost reconciles with the
 // Usage tab (which prices per model per day) instead of contradicting it by up
 // to 5x on a session that switched models mid-flight.
-func Scan(path string) (Meta, error) {
+func Scan(path string) (Meta, error) { return scanFrom(path, 0) }
+
+// scanFrom is Scan over the lines at or after byte offset from.
+func scanFrom(path string, from int64) (Meta, error) {
 	m := Meta{ByModel: map[string]usage.Tokens{}}
 	var firstPrompt string
 	// key -> tokens already attributed, so a later, larger snapshot for the same
 	// request revises the tally by the delta instead of being summed on top.
 	counted := map[string]usage.Tokens{}
 
-	err := eachLine(path, func(raw []byte, skipped bool) bool {
-		if skipped {
+	// eachLine's reader, opened here for the seek no other caller needs.
+	f, err := os.Open(path)
+	if err != nil {
+		return m, err
+	}
+	defer f.Close()
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return m, err
+	}
+	err = usage.EachLine(f, func(raw []byte, _ int64) bool {
+		if raw == nil { // longer than usage.MaxLineBytes
 			return true
 		}
 		var l rawLine
@@ -530,14 +544,15 @@ func collapseWS(s string) string { return strings.Join(strings.Fields(s), " ") }
 // nothing is copied back.
 //
 // Each file is deduped independently, exactly as usage.ingestFile does, so the
-// two agree by construction.
-func scanWithSubagents(abs string, subs []string) (Meta, error) {
-	meta, err := Scan(abs)
+// two agree by construction. floor gives, by path, the offset a file is read
+// from; a missing path, or a nil floor, reads the whole file.
+func scanWithSubagents(abs string, subs []string, floor map[string]int64) (Meta, error) {
+	meta, err := scanFrom(abs, floor[abs])
 	if err != nil {
 		return meta, err
 	}
 	for _, sub := range subs {
-		sm, serr := Scan(sub)
+		sm, serr := scanFrom(sub, floor[sub])
 		if serr != nil {
 			continue
 		}
@@ -550,14 +565,21 @@ func scanWithSubagents(abs string, subs []string) (Meta, error) {
 	return meta, nil
 }
 
-// SessionUsage tallies one session from its transcript, subagents included. It
-// only reads: BuildIndex would answer this too but writes history.json into the
-// tree the desktop watcher covers, and the caller reacts to that watcher.
+// SessionUsage tallies what one session spent on this profile, subagents
+// included. It only reads: BuildIndex would answer this too but writes
+// history.json into the tree the desktop watcher covers, and the caller reacts
+// to that watcher.
+//
+// A session ported in from another profile counts only what was appended here,
+// as usage.Sync counts it: each ported file's copied prefix, the transcript's
+// and every subagent's, was spent on the source profile's account. History
+// still shows the whole conversation.
 //
 // transcriptPath arrives through a file on disk, so it must be a regular file
 // (never a symlink, or a FIFO that would hang the read) under this profile.
 func SessionUsage(profileDir, transcriptPath string) (*Entry, error) {
-	rel, err := filepath.Rel(filepath.Join(profileDir, "projects"), transcriptPath)
+	projects := filepath.Join(profileDir, "projects")
+	rel, err := filepath.Rel(projects, transcriptPath)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +593,13 @@ func SessionUsage(profileDir, transcriptPath string) (*Entry, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file", transcriptPath)
 	}
-	meta, err := scanWithSubagents(transcriptPath, subagentTranscripts(transcriptPath))
+	// Keyed by clean absolute path, the form abs and its subagents' paths take.
+	floor := map[string]int64{}
+	for r, off := range usage.PortedOffsets(profileDir) {
+		floor[filepath.Join(projects, r)] = off
+	}
+	abs := filepath.Join(projects, rel)
+	meta, err := scanWithSubagents(abs, subagentTranscripts(abs), floor)
 	if err != nil {
 		return nil, err
 	}

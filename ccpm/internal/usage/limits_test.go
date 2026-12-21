@@ -248,6 +248,12 @@ func TestFormatRenewal(t *testing.T) {
 	if got := FormatRenewal(time.Date(2026, 11, 7, 9, 5, 0, 0, loc).Unix(), now); got != "Sat 09:05" {
 		t.Errorf("another day = %q", got)
 	}
+	// A 7-day window renewing just short of a week out lands on today's
+	// weekday at an earlier clock; without the date it reads as this morning.
+	sat := time.Date(2026, 11, 7, 10, 0, 0, 0, loc)
+	if got := FormatRenewal(sat.Add(6*24*time.Hour+23*time.Hour+55*time.Minute).Unix(), sat); got != "Sat 14 Nov 09:55" {
+		t.Errorf("a week out = %q", got)
+	}
 }
 
 func TestMarkSessionEnd(t *testing.T) {

@@ -85,7 +85,7 @@ export function UsageTab({ profile }: { profile: string }) {
         </div>
       )}
 
-      {active && <ActiveBlockCard block={active} costUnknown={data?.costUnknown ?? false} />}
+      {active && <ActiveBlockCard block={active} />}
 
       {data && data.totals.total > 0 && (
         <>
@@ -194,7 +194,8 @@ function LimitCell({ reading }: { reading?: LimitWindow }) {
 
 // ActiveBlockCard is the live "current 5-hour block" monitor: cost/tokens so
 // far, burn rate, time left in the window, and the projected end-of-block cost.
-function ActiveBlockCard({ block, costUnknown }: { block: Block; costUnknown: boolean }) {
+function ActiveBlockCard({ block }: { block: Block }) {
+  const { costUnknown } = block
   const pct = Math.min(100, Math.max(0, ((300 - block.remainingMinutes) / 300) * 100))
   return (
     <div className="mb-5 rounded-xl border border-primary/30 bg-primary/5 p-4">

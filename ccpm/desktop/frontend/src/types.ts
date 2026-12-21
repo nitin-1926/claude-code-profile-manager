@@ -134,6 +134,8 @@ export interface Block {
   remainingMinutes: number
   projectedTotal: number
   projectedCost: number
+  /** Same meaning as Usage.costUnknown, carried per block since blocks load on their own. */
+  costUnknown: boolean
 }
 
 export interface HealthResult {

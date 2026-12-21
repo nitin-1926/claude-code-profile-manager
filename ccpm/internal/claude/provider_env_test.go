@@ -42,7 +42,7 @@ func TestExecEnvProviderProfileIgnoresInheritedRouting(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "from-shell")
 	t.Setenv("CCPM_UNTOUCHED_VAR", "kept")
 
-	_, _, env, err := execEnv(t.TempDir(), "ANTHROPIC_AUTH_TOKEN", "provider-key",
+	_, _, env, err := execEnv("router", t.TempDir(), "ANTHROPIC_AUTH_TOKEN", "provider-key",
 		map[string]string{"ANTHROPIC_BASE_URL": "https://provider.example"},
 		map[string]string{"CCPM_ONESHOT_VAR": "from-cli"})
 	if err != nil {
@@ -75,7 +75,7 @@ func TestExecEnvOrdinaryProfileUnchanged(t *testing.T) {
 	t.Setenv("ANTHROPIC_MODEL", "inherited")
 	t.Setenv("CLAUDE_CODE_USE_VERTEX", "1")
 
-	_, _, env, err := execEnv(t.TempDir(), "", "sk-ant", nil, nil)
+	_, _, env, err := execEnv("work", t.TempDir(), "", "sk-ant", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

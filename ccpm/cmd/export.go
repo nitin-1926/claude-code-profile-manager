@@ -21,6 +21,7 @@ import (
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/config"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/picker"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/profile"
+	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/profilelife"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/settingsmerge"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/share"
 )
@@ -56,8 +57,9 @@ var secretFiles = []string{
 	bundleFragmentsDir + "/mcp.json",
 }
 
-// sessionData are top-level profile entries Claude Code writes as you work:
-// transcripts, todos, shell snapshots, prompt history. They can hold pasted
+// sessionData are top-level profile entries written as you work: Claude
+// Code's transcripts, todos, shell snapshots, prompt history, and ccpm's
+// usage/ (session titles, working dirs, branches). They can hold pasted
 // secrets and aren't needed to reproduce a setup, so export leaves them out
 // unless --include-history.
 var sessionData = map[string]bool{
@@ -72,6 +74,38 @@ var sessionData = map[string]bool{
 	"debug":           true,
 	"ide":             true,
 	"telemetry":       true,
+	"usage":           true,
+}
+
+// exportEntries are the top-level profile entries a default export bundles:
+// the ones that reproduce the setup. Everything else at the top of a profile
+// dir is runtime state (caches, daemon/, jobs/, sessions/, logs) or a backup
+// (backups/, settings.json.bak-*, .claude.json.backup) that carries the same
+// secrets unredacted, so an allowlist, not a denylist, keeps whatever Claude
+// Code adds next out of shared bundles.
+var exportEntries = map[string]bool{
+	"settings.json":    true,
+	"CLAUDE.md":        true,
+	"keybindings.json": true,
+	"skills":           true,
+	"agents":           true,
+	"commands":         true,
+	"rules":            true,
+	"hooks":            true,
+	"output-styles":    true,
+	"plugins":          true, // only pluginMetadata
+	// Fingerprints of what ccpm wrote into settings.json, never values, so the
+	// restored profile can still tell ccpm's keys from the user's and drop
+	// them when the host layer changes.
+	".ccpm-materialized.json": true,
+}
+
+// pluginMetadata are the plugins/ files that record which plugins are
+// installed from which marketplaces. The rest of plugins/ is caches,
+// marketplace clones and plugin data, which stay behind.
+var pluginMetadata = map[string]bool{
+	"plugins/installed_plugins.json":  true,
+	"plugins/known_marketplaces.json": true,
 }
 
 // linkedAssetDirs hold the profile's symlinks into the share store. Export
@@ -99,11 +133,16 @@ func bundleFragments(profileName string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{
+	frags := map[string]string{
 		"settings.json":       filepath.Join(settingsDir, profileName+".json"),
 		"settings.owned.json": filepath.Join(settingsDir, profileName+".owned.json"),
-		"mcp.json":            filepath.Join(mcpDir, profileName+".json"),
-	}, nil
+	}
+	// share/mcp/global.json is every profile's global MCP layer, not the MCP
+	// fragment of a profile named "global" (see profilelife.fragmentsFor).
+	if profileName != "global" {
+		frags["mcp.json"] = filepath.Join(mcpDir, profileName+".json")
+	}
+	return frags, nil
 }
 
 // Extraction limits: a bundle is untrusted input and gzip compresses runs of
@@ -120,16 +159,28 @@ var exportCmd = &cobra.Command{
 	Long: `Bundles a profile into a single .tar.gz you can copy to another machine and
 restore with 'ccpm import-bundle'.
 
-Included: the profile's settings.json and plugin metadata; its skills, agents,
-commands, rules and hooks (the content behind symlinks into ~/.ccpm/share is
-copied in; links to anything outside the share store, such as ~/.claude host
-assets, are left out); and its ccpm settings and MCP fragments
+Only these are bundled from the profile dir:
+  - settings.json, CLAUDE.md and keybindings.json
+  - skills/, agents/, commands/, rules/, hooks/ and output-styles/ (the
+    content behind symlinks into ~/.ccpm/share is copied in; links to anything
+    outside the share store, such as ~/.claude host assets, are left out)
+  - plugin metadata: plugins/installed_plugins.json and
+    plugins/known_marketplaces.json (not plugin caches, marketplace clones or
+    plugin data)
+  - .ccpm-materialized.json, ccpm's fingerprints (never values) of what it
+    wrote into settings.json
+plus the profile's ccpm settings and MCP fragments
 (~/.ccpm/share/settings/<profile>.json and share/mcp/<profile>.json).
+
+Never bundled: backups (backups/, settings.json.bak*, .claude.json.backup and
+the like) and runtime state such as caches, daemon/, jobs/, sessions/ and
+logs. Export names every top-level entry it left out; copy by hand any file a
+hook or statusLine runs from the profile dir.
 
 Left out by default:
   - Session history (projects/ transcripts, todos/, shell-snapshots/,
-    history.jsonl, ...). It can contain secrets you pasted into a session.
-    Use --include-history for a same-user machine move.
+    history.jsonl, ccpm's usage/, ...). It can contain secrets you pasted
+    into a session. Use --include-history for a same-user machine move.
   - Credentials. OS-keychain tokens are machine-bound, and .credentials.json /
     .claude.json hold secrets. Use --include-credentials only for a trusted
     same-user move (e.g. Linux machine migration).
@@ -176,7 +227,7 @@ restored profile afterwards with 'ccpm auth refresh <name>'.`,
 func init() {
 	exportCmd.Flags().StringVarP(&exportOut, "output", "o", "", "output path (default: <profile>.ccpm.tar.gz)")
 	exportCmd.Flags().BoolVar(&exportIncludeCredentials, "include-credentials", false, "include credential files (sensitive — trusted same-user moves only)")
-	exportCmd.Flags().BoolVar(&exportIncludeHistory, "include-history", false, "include session history: transcripts, todos, shell snapshots (may contain pasted secrets)")
+	exportCmd.Flags().BoolVar(&exportIncludeHistory, "include-history", false, "include session history: transcripts, todos, shell snapshots, usage data (may contain pasted secrets)")
 	exportCmd.Flags().BoolVar(&exportIncludeSecrets, "include-secrets", false, "keep settings env and MCP env/header values instead of placeholders (sensitive — your own machines only)")
 	rootCmd.AddCommand(exportCmd)
 
@@ -228,7 +279,8 @@ func runExport(cmd *cobra.Command, args []string) error {
 		redacted = new(int)
 	}
 
-	var skippedHistory, skippedLinks []string
+	// leftOut collects in walk (lexical) order, so it prints sorted.
+	var skippedHistory, skippedLinks, leftOut []string
 	walkErr := filepath.Walk(p.Dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -242,19 +294,36 @@ func runExport(cmd *cobra.Command, args []string) error {
 		}
 		arcName := filepath.ToSlash(rel)
 		top, _, _ := strings.Cut(arcName, "/")
-		skip := top == bundleFragmentsDir ||
-			(!exportIncludeHistory && sessionData[top]) ||
-			(!exportIncludeCredentials && credentialFiles[filepath.Base(path)])
-		if skip {
-			if sessionData[top] && arcName == top {
+		bundled := exportEntries[top] ||
+			(exportIncludeHistory && sessionData[top]) ||
+			(exportIncludeCredentials && credentialFiles[top])
+		if top == "plugins" && arcName != top && !pluginMetadata[arcName] {
+			bundled = false
+		}
+		if !exportIncludeCredentials && credentialFiles[filepath.Base(path)] {
+			bundled = false
+		}
+		link := info.Mode()&os.ModeSymlink != 0
+		if arcName == top && (!bundled || link) {
+			// Name every top-level entry left behind, so a script a hook or
+			// statusLine runs from the profile dir is not silently missing
+			// after a restore.
+			switch {
+			case !bundled && sessionData[top]:
 				skippedHistory = append(skippedHistory, top)
+			case !bundled && (credentialFiles[top] || top == bundleFragmentsDir):
+				// The credentials line covers these; fragments are added below.
+			default:
+				leftOut = append(leftOut, top)
 			}
+		}
+		if !bundled {
 			if info.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if link {
 			// Profile assets are symlinks into the share store: bundle the
 			// linked content. Other links (plugin caches, anything pointing
 			// outside ~/.ccpm/share) are left out — following them could
@@ -292,6 +361,9 @@ func runExport(cmd *cobra.Command, args []string) error {
 	color.New(color.FgGreen, color.Bold).Fprintf(w, "✓ Exported %q to %s\n", name, outPath)
 	if len(skippedHistory) > 0 {
 		fmt.Fprintf(w, "Session history left out (%s); pass --include-history to bundle it.\n", strings.Join(skippedHistory, ", "))
+	}
+	if len(leftOut) > 0 {
+		fmt.Fprintf(w, "Left out as runtime state, caches or backups (copy by hand any file a hook or statusLine runs): %s\n", strings.Join(leftOut, ", "))
 	}
 	if len(skippedLinks) > 0 {
 		fmt.Fprintf(w, "Links outside the ccpm share store left out (e.g. ~/.claude host assets): %s\n", strings.Join(skippedLinks, ", "))
@@ -582,10 +654,6 @@ func restoreBundleFragments(profileDir, profileName string) ([]string, error) {
 	return written, nil
 }
 
-// commandSettings are settings keys whose value Claude Code executes as a
-// shell command.
-var commandSettings = []string{"statusLine", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper"}
-
 // bundleRunnable is one item in a bundle that runs a command or changes
 // where Claude Code connects. Kind is "hook", "command", "env" or "mcp";
 // Source is the bundle file it sits in.
@@ -640,9 +708,14 @@ func bundleRunnables(profileDir string) ([]bundleRunnable, error) {
 			if !ok {
 				continue
 			}
-			body, _ := v.(string)
+			body, ok := v.(string)
 			if obj, isObj := v.(map[string]interface{}); isObj {
-				body, _ = obj["command"].(string)
+				body, ok = obj["command"].(string)
+			}
+			if !ok {
+				// Any other shape still shows what would run.
+				raw, _ := json.Marshal(v)
+				body = string(raw)
 			}
 			out = append(out, bundleRunnable{"command", rel, key + ": " + body})
 		}
@@ -687,6 +760,10 @@ func mcpRunnables(src string, servers map[string]interface{}) []bundleRunnable {
 		}
 		if u, _ := def["url"].(string); u != "" {
 			parts = append(parts, "url="+u)
+		}
+		// Claude Code runs an http/sse server's headersHelper as a command.
+		if h, _ := def["headersHelper"].(string); h != "" {
+			parts = append(parts, "headersHelper="+h)
 		}
 		if env, _ := def["env"].(map[string]interface{}); len(env) > 0 {
 			parts = append(parts, "env="+strings.Join(slices.Sorted(maps.Keys(env)), ","))
@@ -764,57 +841,93 @@ func runImportBundle(cmd *cobra.Command, args []string) error {
 	if _, exists := cfg.Profiles[name]; exists {
 		return fmt.Errorf("profile %q already exists (use --profile to pick another name)", name)
 	}
+	if err := profileDirFree(cfg, name); err != nil {
+		return err
+	}
+	dstDir, err := profile.GetDir(name)
+	if err != nil {
+		return err
+	}
 
-	dstDir, err := profile.Create(name)
+	// Extract into a staging dir beside the profile dir and move it into
+	// place only once the bundle is trusted. The desktop app kills an import
+	// still running after 60s: a kill before the rename leaves only the
+	// staging dir, whose dot name no command takes for a profile and which
+	// cannot block a retry.
+	if err := os.MkdirAll(filepath.Dir(dstDir), config.DirPerm); err != nil {
+		return fmt.Errorf("creating profile directory: %w", err)
+	}
+	staging, err := os.MkdirTemp(filepath.Dir(dstDir), ".import-"+name+"-*")
 	if err != nil {
 		return fmt.Errorf("creating profile directory: %w", err)
 	}
+	defer func() {
+		if staging != "" {
+			_ = os.RemoveAll(staging)
+		}
+	}()
 
-	if err := extractBundle(bundlePath, dstDir); err != nil {
-		_ = profile.Remove(name)
+	if err := extractBundle(bundlePath, staging); err != nil {
 		return err
 	}
-	// Gate before anything lands outside the profile dir or gets registered.
-	if err := confirmBundleRunnables(cmd, dstDir); err != nil {
-		_ = profile.Remove(name)
+	// Gate before anything lands outside the staging dir or gets registered.
+	if err := confirmBundleRunnables(cmd, staging); err != nil {
 		return err
 	}
 	// Read before restoreBundleFragments drops the staged fragments.
-	holes, err := bundlePlaceholders(dstDir)
+	holes, err := bundlePlaceholders(staging)
 	if err != nil {
-		_ = profile.Remove(name)
 		return fmt.Errorf("inspecting bundle: %w", err)
 	}
-
-	fragments, err := restoreBundleFragments(dstDir, name)
-	undo := func() {
-		for _, f := range fragments {
-			_ = os.Remove(f)
-		}
-		_ = profile.Remove(name)
-	}
-	if err != nil {
-		undo()
-		return err
-	}
-
-	if err := settingsmerge.MaterializeAll(dstDir, name, ""); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not materialize settings: %v\n", err)
-	}
-
-	// Always oauth: an API key lives in the OS keychain, which never travels
-	// in a bundle, so a restored profile can only be re-authed via OAuth or
-	// switched with `ccpm auth refresh`.
+	// Restore the fragments, move the profile into place and register it
+	// under one lock, so a kill can leave an unregistered profile dir only in
+	// the moment between the rename and the save.
+	var fragments []string
 	if err := withConfigLock(func() error {
 		freshCfg, err := config.Load()
 		if err != nil {
 			return fmt.Errorf("reloading config: %w", err)
 		}
+		if _, exists := freshCfg.Profiles[name]; exists {
+			return fmt.Errorf("profile %q already exists (use --profile to pick another name)", name)
+		}
+		// Checked again: renaming onto an empty dir succeeds on Unix.
+		if err := profileDirFree(freshCfg, name); err != nil {
+			return err
+		}
+		// A run killed after restoring fragments and before the rename leaves
+		// them under this name; a bundle without that fragment would inherit
+		// them unseen by the trust gate. Clear them first, as add does.
+		if err := profilelife.Remove(name); err != nil {
+			return fmt.Errorf("clearing leftover state for %q: %w", name, err)
+		}
+		if fragments, err = restoreBundleFragments(staging, name); err != nil {
+			return err
+		}
+		if err := os.Rename(staging, dstDir); err != nil {
+			return fmt.Errorf("moving the restored profile into place: %w", err)
+		}
+		staging = ""
+		// Always oauth: an API key lives in the OS keychain, which never
+		// travels in a bundle, so a restored profile can only be re-authed
+		// via OAuth or switched with `ccpm auth refresh`.
 		freshCfg.AddProfile(name, dstDir, "oauth")
-		return config.Save(freshCfg)
+		if err := config.Save(freshCfg); err != nil {
+			_ = os.RemoveAll(dstDir)
+			return fmt.Errorf("saving config: %w", err)
+		}
+		return nil
 	}); err != nil {
-		undo()
-		return fmt.Errorf("saving config: %w", err)
+		for _, f := range fragments {
+			_ = os.Remove(f)
+		}
+		return err
+	}
+
+	// Warning-only, so it runs after registering: `ccpm run` materializes
+	// again before every launch.
+	if err := settingsmerge.MaterializeAll(dstDir, name, ""); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not materialize settings: %v\n", err)
 	}
 
 	w := cmd.OutOrStdout()

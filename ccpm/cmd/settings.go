@@ -30,17 +30,23 @@ type settingsState struct {
 // values without blocking them — Claude Code adds styles over time.
 var knownOutputStyles = []string{"default", "Build", "Explanatory", "Learning", "Direct"}
 
+// commandSettings are Claude Code settings whose value is a command Claude
+// Code executes (status lines, credential helpers, auth refresh, OTEL
+// headers, file suggestion, process wrapper). The import-bundle trust gate
+// lists them and dangerousSettingsKeys includes them, so the two cannot drift.
+var commandSettings = []string{
+	"statusLine", "subagentStatusLine", "apiKeyHelper", "awsAuthRefresh",
+	"awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper", "proxyAuthHelper",
+	"customHeadersHelper", "policyHelper", "fileSuggestion", "processWrapper",
+}
+
 // dangerousSettingsKeys are top-level keys that, when supplied by a third
 // party, could grant shell access or bypass safety rails. `ccpm settings
 // apply` requires --i-know-what-this-does to write them so users don't
-// paste-run a malicious fragment. The second group are Claude Code settings
-// whose value is a command Claude Code executes (credential helpers, auth
-// refresh, OTEL headers, file suggestion, status lines, process wrapper).
-var dangerousSettingsKeys = []string{
-	"permissions", "hooks", "env", "statusLine", "mcpServers", "enabledPlugins",
-	"apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh",
-	"otelHeadersHelper", "fileSuggestion", "subagentStatusLine", "processWrapper",
-}
+// paste-run a malicious fragment.
+var dangerousSettingsKeys = append([]string{
+	"permissions", "hooks", "env", "mcpServers", "enabledPlugins",
+}, commandSettings...)
 
 func newSettingsCmd() *cobra.Command {
 	state := &settingsState{}

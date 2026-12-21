@@ -25,6 +25,7 @@ func main() {
 	usage := services.NewUsage()
 	health := services.NewHealth()
 	mutate := services.NewMutate()
+	mutate.Terminal = terminal
 	details := services.NewDetails()
 	settings := services.NewSettings()
 	limits := services.NewLimits()

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/config"
+	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/transcript"
 	"github.com/nitin-1926/claude-code-profile-manager/ccpm/internal/usage"
 )
 
@@ -289,11 +290,25 @@ func TestLimitAlertLostReadingKeepsState(t *testing.T) {
 // writeTranscript writes a session in the shape real transcripts have.
 func writeTranscript(t *testing.T, dir, session string, in, out int64) string {
 	t.Helper()
+	project := filepath.Join(dir, "projects", usage.EncodeCwd("/repo"))
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(project, session+".jsonl")
+	if err := os.WriteFile(path, transcriptLine(t, session, "1", in, out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// transcriptLine is one assistant turn, n telling its ids apart.
+func transcriptLine(t *testing.T, session, n string, in, out int64) []byte {
+	t.Helper()
 	line, err := json.Marshal(map[string]any{
-		"type": "assistant", "uuid": "a1", "requestId": "req_1",
+		"type": "assistant", "uuid": "a" + n, "requestId": "req_" + n,
 		"sessionId": session, "cwd": "/repo", "timestamp": "2026-06-27T10:00:00Z",
 		"message": map[string]any{
-			"id": "msg_1", "role": "assistant", "model": "claude-opus-4-8",
+			"id": "msg_" + n, "role": "assistant", "model": "claude-opus-4-8",
 			"content": []any{map[string]any{"type": "text", "text": "ok"}},
 			"usage":   map[string]any{"input_tokens": in, "output_tokens": out},
 		},
@@ -301,15 +316,23 @@ func writeTranscript(t *testing.T, dir, session string, in, out int64) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	project := filepath.Join(dir, "projects", usage.EncodeCwd("/repo"))
-	if err := os.MkdirAll(project, 0o700); err != nil {
+	return append(line, '\n')
+}
+
+// appendTranscript adds a turn the way Claude Code does, in place.
+func appendTranscript(t *testing.T, path string, line []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(project, session+".jsonl")
-	if err := os.WriteFile(path, append(line, '\n'), 0o600); err != nil {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path
+	defer f.Close()
+	if _, err := f.Write(line); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (r *alertRig) endSession(session, transcript, reason string) {
@@ -346,6 +369,43 @@ func TestSessionEndNotification(t *testing.T) {
 	r.prefs.NotifySessionEnd = false
 	r.endSession("s4", writeTranscript(t, r.dir, "s4", 10, 10), "other")
 	r.expect("switched off")
+}
+
+// A session ported in from another profile arrives with what the source already
+// spent. Only turns appended here count, as the Usage tab counts them, and each
+// subagent transcript has a ported prefix of its own.
+func TestSessionEndNotificationCountsOnlyWhatFollowsAPort(t *testing.T) {
+	r := newAlertRig(t)
+	r.expect("seed")
+
+	const id = "7392c3d1-59b8-4832-9e0e-fc5d6e62b90a"
+	src := t.TempDir()
+	subRel := filepath.Join(id, "subagents", "agent-a.jsonl")
+	srcPath := writeTranscript(t, src, id, 3000, 0)
+	appendTranscript(t, filepath.Join(filepath.Dir(srcPath), subRel), transcriptLine(t, id, "sub", 400, 0))
+	from := transcript.Scope{Profile: "work", Dir: src}
+	if _, err := transcript.Port(from, transcript.Scope{Profile: r.name, Dir: r.dir}, id); err != nil {
+		t.Fatalf("Port: %v", err)
+	}
+	dst := filepath.Join(r.dir, "projects", usage.EncodeCwd("/repo"), id+".jsonl")
+	appendTranscript(t, dst, transcriptLine(t, id, "2", 5, 0))
+	appendTranscript(t, filepath.Join(filepath.Dir(dst), subRel), transcriptLine(t, id, "sub2", 2, 0))
+
+	r.now = r.now.Add(time.Minute)
+	r.endSession(id, dst, "prompt_input_exit")
+	r.expect("session end", "synthetic session ended: 7 tokens")
+}
+
+// A custom endpoint's bill has nothing to do with Anthropic's rates, so the
+// notification keeps the tokens and drops the dollar figure.
+func TestSessionEndNotificationHidesCostOnCustomEndpoint(t *testing.T) {
+	r := newAlertRig(t)
+	setBaseURL(t, r.name)
+	r.expect("seed")
+
+	r.now = r.now.Add(time.Minute)
+	r.endSession("s1", writeTranscript(t, r.dir, "s1", 200_000, 40_000), "prompt_input_exit")
+	r.expect("session end", "synthetic session ended: 240.0K tokens")
 }
 
 // The alert path runs off the watcher, so a single write under ~/.ccpm from it

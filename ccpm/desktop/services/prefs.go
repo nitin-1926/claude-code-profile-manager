@@ -286,7 +286,7 @@ func (s *PrefsService) SetNotch(p DesktopPrefs) (DesktopPrefs, error) {
 func (s *PrefsService) SetAlerts(p DesktopPrefs) (DesktopPrefs, error) {
 	if p.NotifySessionEnd && !LoadPrefs().NotifySessionEnd {
 		if r := runCCPM("config", "set", "usage_tracking", "true"); !r.OK {
-			return LoadPrefs(), errors.New(r.Error)
+			return LoadPrefs(), errors.New(cliFailure(r))
 		}
 	}
 	return s.update(func(cur *DesktopPrefs) {

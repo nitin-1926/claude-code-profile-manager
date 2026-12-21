@@ -3,6 +3,8 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/fatih/color"
@@ -32,6 +34,59 @@ func init() {
 	rootCmd.AddCommand(removeCmd)
 }
 
+// unregisteredProfileDir returns name's profile dir when it is on disk under
+// exactly that name with no config entry: what an add or import-bundle killed
+// between creating the dir and saving config leaves behind. "" when there is
+// none. The exact-name and same-file checks keep a case-insensitive volume
+// from mapping "Work" onto registered "work"'s dir.
+func unregisteredProfileDir(cfg *config.Config, name string) (string, error) {
+	// Validated first: the name becomes a path under ~/.ccpm/profiles.
+	if _, ok := cfg.Profiles[name]; ok || profile.ValidateName(name) != nil {
+		return "", nil
+	}
+	dir, err := profile.GetDir(name)
+	if err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(filepath.Dir(dir))
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == name && e.IsDir() }) {
+		return "", nil
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range cfg.Profiles {
+		if pi, err := os.Stat(p.Dir); err == nil && os.SameFile(info, pi) {
+			return "", nil
+		}
+	}
+	return dir, nil
+}
+
+// profileDirFree errors when a dir for name is already on disk. For an
+// unregistered one the error says how to clear it.
+func profileDirFree(cfg *config.Config, name string) error {
+	exists, err := profile.Exists(name)
+	if err != nil || !exists {
+		return err
+	}
+	dir, err := unregisteredProfileDir(cfg, name)
+	if err != nil {
+		return err
+	}
+	if dir == "" {
+		return fmt.Errorf("profile %q already exists", name)
+	}
+	return fmt.Errorf("profile directory %s already exists but is not registered (an interrupted add or import-bundle leaves one behind); run `ccpm remove %s` to delete it", dir, name)
+}
+
 func runRemove(cmd *cobra.Command, args []string) error {
 	name := args[0]
 
@@ -40,8 +95,16 @@ func runRemove(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
+	// No other command can see a profile dir without a config entry, so
+	// remove is how one gets cleaned up. It is never deleted unasked.
+	orphan := ""
 	if _, exists := cfg.Profiles[name]; !exists {
-		return fmt.Errorf("profile %q not found", name)
+		if orphan, err = unregisteredProfileDir(cfg, name); err != nil {
+			return err
+		}
+		if orphan == "" {
+			return fmt.Errorf("profile %q not found", name)
+		}
 	}
 
 	if cfg.DefaultProfile == name {
@@ -52,7 +115,11 @@ func runRemove(cmd *cobra.Command, args []string) error {
 		if !stdinIsTerminal() {
 			return fmt.Errorf("refusing to remove %q without confirmation: stdin is not a terminal (re-run with --force)", name)
 		}
-		fmt.Printf("Remove profile %q? This deletes all profile data. [y/N]: ", name)
+		if orphan != "" {
+			fmt.Printf("%q is not a registered profile, but its directory %s is still on disk. Remove it? This deletes all its data. [y/N]: ", name, orphan)
+		} else {
+			fmt.Printf("Remove profile %q? This deletes all profile data. [y/N]: ", name)
+		}
 		if strings.ToLower(readAnswer()) != "y" {
 			fmt.Println("Cancelled.")
 			return nil
@@ -70,7 +137,14 @@ func runRemove(cmd *cobra.Command, args []string) error {
 		}
 		p, exists := freshCfg.Profiles[name]
 		if !exists {
-			return fmt.Errorf("profile %q not found", name)
+			// Re-checked under the lock: the dir may have been registered or
+			// removed while the user answered.
+			if p.Dir, err = unregisteredProfileDir(freshCfg, name); err != nil {
+				return err
+			}
+			if p.Dir == "" {
+				return fmt.Errorf("profile %q not found", name)
+			}
 		}
 
 		// Name-keyed stores first (settings/MCP fragments, manifest refs): if
@@ -85,8 +159,10 @@ func runRemove(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "Warning: %v\n", err)
 		}
 
-		// Remove API key from keychain if applicable
-		if p.AuthMethod == "api_key" {
+		// Remove API key from keychain if applicable. An unregistered dir's
+		// auth method is unknown, and an `add --preset` killed before saving
+		// config has already stored one.
+		if p.AuthMethod == "api_key" || !exists {
 			store := newKeystore()
 			if err := store.DeleteAPIKey(name); err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: could not remove API key from keychain: %v\n", err)
@@ -120,6 +196,10 @@ func runRemove(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("saving config: %w", err)
 		}
 
+		if !exists {
+			color.New(color.FgGreen, color.Bold).Printf("✓ Removed unregistered profile directory %s (%q had no config entry)\n", p.Dir, name)
+			return nil
+		}
 		color.New(color.FgGreen, color.Bold).Printf("✓ Profile %q removed\n", name)
 		return nil
 	})

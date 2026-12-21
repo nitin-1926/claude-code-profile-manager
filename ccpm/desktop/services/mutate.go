@@ -30,7 +30,11 @@ type CmdResult struct {
 // lock/keychain/atomic/validation logic rather than duplicating it. Interactive
 // flows that need OAuth (create/auth) are bridged to a Terminal (in-GUI OAuth is
 // deferred to v2).
-type MutateService struct{}
+type MutateService struct {
+	// Terminal lets Rename and Remove see the profile's embedded terminals. Set
+	// once in main; nil in tests that never start one.
+	Terminal *TerminalService
+}
 
 func NewMutate() *MutateService { return &MutateService{} }
 
@@ -114,16 +118,57 @@ func outdatedCLI(output string) bool {
 		strings.Contains(output, "unknown command \"")
 }
 
+// cliFailure is the message for a failed ccpm call: the CLI's own output names
+// the problem, while r.Error alone is often just "exit status 1".
+func cliFailure(r CmdResult) string {
+	if msg := strings.TrimSpace(r.Output); msg != "" && !outdatedCLI(r.Output) {
+		return msg
+	}
+	return r.Error
+}
+
 // Clone duplicates src into a new profile dst (assets + settings + auth).
 func (s *MutateService) Clone(src, dst string) CmdResult { return runCCPM("clone", src, dst) }
 
 // Rename renames a profile (migrates keychain + plugin paths).
 func (s *MutateService) Rename(oldName, newName string) CmdResult {
+	if msg := s.busy(oldName); msg != "" {
+		return CmdResult{Error: msg}
+	}
 	return runCCPM("rename", oldName, newName)
 }
 
 // Remove deletes a profile. Destructive — the UI confirms first.
-func (s *MutateService) Remove(name string) CmdResult { return runCCPM("remove", name, "--force") }
+func (s *MutateService) Remove(name string) CmdResult {
+	if msg := s.busy(name); msg != "" {
+		return CmdResult{Error: msg}
+	}
+	return runCCPM("remove", name, "--force")
+}
+
+// busy refuses a rename or remove while the profile has terminals running. A
+// session keeps the name and config dir it started with, and the Terminal tab
+// lists sessions by profile name, so it would run on where no tab reaches it.
+// Closing them is left to the user: each may be in the middle of a task.
+func (s *MutateService) busy(name string) string {
+	if s.Terminal == nil {
+		return ""
+	}
+	n := 0
+	for _, t := range s.Terminal.List() {
+		if t.Profile == name && t.Running {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf("close the running terminal of %q first", name)
+	default:
+		return fmt.Sprintf("close the %d running terminals of %q first", n, name)
+	}
+}
 
 // OpenFolder reveals the profile directory in the system file manager.
 func (s *MutateService) OpenFolder(name string) CmdResult {
@@ -304,13 +349,7 @@ func (s *MutateService) PreviewBundle(path string) (BundlePreview, error) {
 	p := BundlePreview{Runnables: []BundleRunnable{}, Placeholders: []BundlePlaceholder{}}
 	r, out := execCCPM(60*time.Second, "import-bundle", "--dry-run", "--json", "--", path)
 	if !r.OK {
-		// The CLI's own message names the problem; r.Error alone is often
-		// just "exit status 1".
-		msg := strings.TrimSpace(r.Output)
-		if msg == "" || outdatedCLI(r.Output) {
-			msg = r.Error
-		}
-		return p, fmt.Errorf("reading bundle: %s", msg)
+		return p, fmt.Errorf("reading bundle: %s", cliFailure(r))
 	}
 	if err := json.Unmarshal(out, &p); err != nil {
 		return p, fmt.Errorf("reading bundle: ccpm import-bundle --dry-run --json printed something that is not JSON: %w", err)
@@ -436,8 +475,9 @@ end tell`, full)
 // Split out of terminal() so the quoting tests can exercise the real thing. They
 // used to call a copy of these lines living in the test file, which cannot catch
 // a change to the original: a reviewer deleted the shellQuote around workdir —
-// a live command injection, since Resume passes a directory read out of on-disk
-// JSON — and all five tests stayed green.
+// a live command injection while Resume still passed a directory read out of
+// on-disk JSON through here — and all five tests stayed green. Resume now runs in
+// the embedded terminal with argv, so every caller passes an empty workdir.
 func composeCommand(bin, workdir string, args ...string) string {
 	quoted := make([]string, 0, len(args)+1)
 	for _, a := range append([]string{bin}, args...) {

@@ -5,9 +5,11 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -297,8 +299,8 @@ func mcpSummary(def interface{}) string {
 		parts = append(parts, fmt.Sprintf("%d args", len(args)))
 	}
 	for _, k := range []string{"env", "headers"} {
-		if names := sortedKeys(m[k]); len(names) > 0 {
-			parts = append(parts, k+": "+strings.Join(names, ", "))
+		if vals, _ := m[k].(map[string]interface{}); len(vals) > 0 {
+			parts = append(parts, k+": "+strings.Join(slices.Sorted(maps.Keys(vals)), ", "))
 		}
 	}
 	return strings.Join(parts, " · ")
@@ -317,16 +319,6 @@ func redactURL(raw string) string {
 		s += "/…"
 	}
 	return s
-}
-
-func sortedKeys(v interface{}) []string {
-	m, _ := v.(map[string]interface{})
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // plain renders a string as itself and anything else as JSON.
