@@ -57,6 +57,14 @@ type Usage struct {
 	Sessions    []UsageSession `json:"sessions"`
 }
 
+// UsageBlock is a 5-hour block plus its own CostUnknown. The Usage tab loads
+// blocks separately from Usage, so a block that borrowed Usage.CostUnknown would
+// show $0.00 while that load is pending or has failed.
+type UsageBlock struct {
+	usage.Block
+	CostUnknown bool `json:"costUnknown"`
+}
+
 // UsageService renders per-profile token usage from the same store the CLI uses.
 type UsageService struct{}
 
@@ -64,25 +72,28 @@ func NewUsage() *UsageService { return &UsageService{} }
 
 // Blocks returns the profile's 5-hour usage blocks (newest last; the last may be
 // the active block with burn-rate + projection). Empty slice on any error.
-func (s *UsageService) Blocks(profile string) ([]usage.Block, error) {
+func (s *UsageService) Blocks(profile string) ([]UsageBlock, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return []usage.Block{}, nil
+		return []UsageBlock{}, nil
 	}
 	pc, ok := cfg.Profiles[profile]
 	if !ok {
-		return []usage.Block{}, nil
+		return []UsageBlock{}, nil
 	}
 	blocks, err := usage.LoadBlocks(pc.Dir, time.Now())
-	if err != nil || blocks == nil {
-		return []usage.Block{}, nil
+	if err != nil {
+		return []UsageBlock{}, nil
 	}
-	if pc.CustomEndpoint() {
-		for i := range blocks {
-			blocks[i].Cost, blocks[i].CostPerHour, blocks[i].ProjectedCost = 0, 0, 0
+	unknown := pc.CustomEndpoint()
+	out := make([]UsageBlock, len(blocks))
+	for i, b := range blocks {
+		if unknown {
+			b.Cost, b.CostPerHour, b.ProjectedCost = 0, 0, 0
 		}
+		out[i] = UsageBlock{Block: b, CostUnknown: unknown}
 	}
-	return blocks, nil
+	return out, nil
 }
 
 func emptyUsage(profile, window string, tracking bool) *Usage {

@@ -952,6 +952,63 @@ export namespace services {
 		    return a;
 		}
 	}
+	export class UsageBlock {
+	    start: string;
+	    end: string;
+	    lastActivity: string;
+	    // Go type: usage
+	    tokens: any;
+	    total: number;
+	    cost: number;
+	    messages: number;
+	    isActive: boolean;
+	    burnTokensPerMin: number;
+	    costPerHour: number;
+	    remainingMinutes: number;
+	    projectedTotal: number;
+	    projectedCost: number;
+	    costUnknown: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageBlock(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.start = source["start"];
+	        this.end = source["end"];
+	        this.lastActivity = source["lastActivity"];
+	        this.tokens = this.convertValues(source["tokens"], null);
+	        this.total = source["total"];
+	        this.cost = source["cost"];
+	        this.messages = source["messages"];
+	        this.isActive = source["isActive"];
+	        this.burnTokensPerMin = source["burnTokensPerMin"];
+	        this.costPerHour = source["costPerHour"];
+	        this.remainingMinutes = source["remainingMinutes"];
+	        this.projectedTotal = source["projectedTotal"];
+	        this.projectedCost = source["projectedCost"];
+	        this.costUnknown = source["costUnknown"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	
 	
@@ -1096,83 +1153,6 @@ export namespace transcript {
 	        this.isSidechain = source["isSidechain"];
 	        this.isMeta = source["isMeta"];
 	        this.blocks = this.convertValues(source["blocks"], Block);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-
-}
-
-export namespace usage {
-	
-	export class Tokens {
-	    input: number;
-	    output: number;
-	    cache_creation: number;
-	    cache_read: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new Tokens(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.input = source["input"];
-	        this.output = source["output"];
-	        this.cache_creation = source["cache_creation"];
-	        this.cache_read = source["cache_read"];
-	    }
-	}
-	export class Block {
-	    start: string;
-	    end: string;
-	    lastActivity: string;
-	    tokens: Tokens;
-	    total: number;
-	    cost: number;
-	    messages: number;
-	    isActive: boolean;
-	    burnTokensPerMin: number;
-	    costPerHour: number;
-	    remainingMinutes: number;
-	    projectedTotal: number;
-	    projectedCost: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new Block(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.start = source["start"];
-	        this.end = source["end"];
-	        this.lastActivity = source["lastActivity"];
-	        this.tokens = this.convertValues(source["tokens"], Tokens);
-	        this.total = source["total"];
-	        this.cost = source["cost"];
-	        this.messages = source["messages"];
-	        this.isActive = source["isActive"];
-	        this.burnTokensPerMin = source["burnTokensPerMin"];
-	        this.costPerHour = source["costPerHour"];
-	        this.remainingMinutes = source["remainingMinutes"];
-	        this.projectedTotal = source["projectedTotal"];
-	        this.projectedCost = source["projectedCost"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
