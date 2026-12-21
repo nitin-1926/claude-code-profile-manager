@@ -149,9 +149,10 @@ export function TerminalTab({
             >
               <span
                 className={cn('size-1.5 rounded-full', s.running ? 'bg-secondary' : 'bg-muted-foreground/40')}
-                aria-label={s.running ? 'running' : 'exited'}
+                aria-hidden
               />
               {s.title}
+              <span className="sr-only">{s.running ? ' (running)' : ' (exited)'}</span>
             </button>
             <button
               type="button"
