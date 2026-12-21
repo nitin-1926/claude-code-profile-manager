@@ -1229,8 +1229,11 @@ ccpm auth restore personal`}
             commands, rules and hooks, its settings and MCP fragments, and plugin
             metadata) into a single <code>.tar.gz</code> you can share with a
             team or copy to another machine, and restore with{" "}
-            <code>ccpm import-bundle</code>. Session history (transcripts,
-            todos, shell snapshots) is left out unless you pass{" "}
+            <code>ccpm import-bundle</code>. Nothing else in the profile goes in:
+            backups, caches and the other runtime files Claude Code keeps there
+            stay behind, and the export names each one it left out, so you can
+            copy by hand a script a hook runs. Session history (transcripts,
+            todos, shell snapshots, usage data) is left out unless you pass{" "}
             <code>--include-history</code>, since it can hold secrets you pasted
             into a session. Use{" "}
             <a href="#profiles-clone">ccpm clone</a> instead when you just want a
