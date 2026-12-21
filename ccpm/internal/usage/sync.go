@@ -221,6 +221,10 @@ func loadPorted(profileDir string) map[string]int64 {
 	return m
 }
 
+// PortedOffsets is loadPorted for readers outside this package that must apply
+// the same floor, such as the desktop's session-end tally.
+func PortedOffsets(profileDir string) map[string]int64 { return loadPorted(profileDir) }
+
 // Adopt installs files copied from another profile under <profileDir>/projects,
 // keyed by slash-separated projects-relative path, and records where each
 // transcript ends so only lines appended afterwards count toward this profile.
