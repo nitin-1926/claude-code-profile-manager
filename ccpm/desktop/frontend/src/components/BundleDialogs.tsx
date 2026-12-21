@@ -27,8 +27,9 @@ export function ExportModal({ open, profile, onClose }: { open: boolean; profile
     <Modal open={open} onClose={onClose} title={`Export "${profile}"`}>
       <p className="text-sm text-muted-foreground">
         Bundles the profile&apos;s skills, agents, commands, rules, hooks, settings and MCP servers into one file
-        you can share. Credentials and session history stay out, and every env and MCP header value is
-        replaced with a placeholder whoever imports it fills in.
+        you can share. Credentials, session history, backups and caches stay out, and every env and MCP header value is
+        replaced with a placeholder whoever imports it fills in. Your hooks and your MCP servers&apos; commands,
+        args and URLs still go in as they are, so review the bundle before sharing it.
       </p>
       <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs">
         <input
