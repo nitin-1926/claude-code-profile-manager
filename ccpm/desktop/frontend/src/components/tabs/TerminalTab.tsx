@@ -65,20 +65,27 @@ const answered = new Map<string, number>()
 
 /** The profile's embedded terminals. Sessions live in Go and survive this tab
  *  unmounting (a profile switch remounts every tab); closing one here is the
- *  only thing that ends it, short of quitting the app. */
-export function TerminalTab({ profile, focus }: { profile: string; focus: string | null }) {
+ *  only thing that ends it, short of quitting the app.
+ *
+ *  The selected terminal is the parent's (focus, changed through onSelect):
+ *  every tab switch remounts this one, and state kept here reset with it. An
+ *  id that is not one of this profile's sessions falls back to the newest. */
+export function TerminalTab({
+  profile,
+  focus,
+  onSelect,
+}: {
+  profile: string
+  focus: string | null
+  onSelect: (id: string) => void
+}) {
   const [sessions, setSessions] = useState<TerminalSession[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [active, setActive] = useState<string | null>(focus)
   const [confirming, setConfirming] = useState<TerminalSession | null>(null)
   // Disables "New terminal" while Start is pending; a double click otherwise
   // started two sessions.
   const [starting, setStarting] = useState(false)
   const guard = useGuarded('Terminal')
-
-  useEffect(() => {
-    if (focus) setActive(focus)
-  }, [focus])
 
   // Drops a response from a superseded list call, so an older list can never
   // land after a newer one.
@@ -107,7 +114,7 @@ export function TerminalTab({ profile, focus }: { profile: string; focus: string
     setStarting(true)
     try {
       const s = await api.terminal.start(profile, '', [])
-      setActive(s.id)
+      onSelect(s.id)
     } finally {
       setStarting(false)
     }
@@ -118,7 +125,7 @@ export function TerminalTab({ profile, focus }: { profile: string; focus: string
     await api.terminal.close(s.id)
   }
 
-  const current = sessions?.find((s) => s.id === active) ?? sessions?.at(-1) ?? null
+  const current = sessions?.find((s) => s.id === focus) ?? sessions?.at(-1) ?? null
 
   if (error) return <div className="px-6 py-5 text-sm text-destructive">{error}</div>
   if (!sessions) return <div className="px-6 py-5 text-sm text-muted-foreground">Loading terminals…</div>
@@ -136,7 +143,7 @@ export function TerminalTab({ profile, focus }: { profile: string; focus: string
           >
             <button
               type="button"
-              onClick={() => setActive(s.id)}
+              onClick={() => onSelect(s.id)}
               title={`ccpm run ${s.profile} in ${s.cwd}`}
               className="flex cursor-pointer items-center gap-1.5 rounded-md py-1 pl-2 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >

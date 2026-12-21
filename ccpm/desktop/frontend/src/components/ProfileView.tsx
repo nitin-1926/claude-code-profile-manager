@@ -59,7 +59,8 @@ export function ProfileView({
   const [tab, setTab] = useState<string>('Overview')
   const [dialog, setDialog] = useState<Dialog>(null)
   // The terminal to show when the Terminal tab opens: the one Run or a
-  // History resume just started.
+  // History resume just started, else the one last picked there. Held here
+  // because every tab switch remounts TerminalTab.
   const [termFocus, setTermFocus] = useState<string | null>(null)
   // Disables Run while Start is pending; a double click otherwise started two
   // sessions.
@@ -195,7 +196,7 @@ export function ProfileView({
           {tab === 'History' && <HistoryTab profile={profile.name} onResume={openTerminal} />}
           {tab === 'Terminal' && (
             <Suspense fallback={null}>
-              <TerminalTab profile={profile.name} focus={termFocus} />
+              <TerminalTab profile={profile.name} focus={termFocus} onSelect={setTermFocus} />
             </Suspense>
           )}
           {tab === 'Health' && <HealthTab />}
