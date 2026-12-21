@@ -57,6 +57,12 @@ function decode(b64: string): Uint8Array {
   return out
 }
 
+/** Per session, the byte count a view has already parsed. xterm answers
+ *  terminal queries (background colour, cursor position, device attributes)
+ *  as it parses them, and a remount replays the whole scrollback, so without
+ *  this every old query would be answered again into the live session. */
+const answered = new Map<string, number>()
+
 /** The profile's embedded terminals. Sessions live in Go and survive this tab
  *  unmounting (a profile switch remounts every tab); closing one here is the
  *  only thing that ends it, short of quitting the app. */
@@ -256,9 +262,31 @@ function TerminalView({ id }: { id: string }) {
         term.write(`\r\n\x1b[2m[process exited with code ${code}]\x1b[0m\r\n`)
       }
 
+      // While true, the queries xterm would answer are swallowed by these
+      // handlers, so no reply is produced. Input is never filtered: onData
+      // cannot tell a reply from a keystroke. Window size reports (CSI t)
+      // are off by default and not listed.
+      let replaying = false
+      const swallow = () => replaying
+      for (const q of [
+        { final: 'c' }, // device attributes
+        { prefix: '>', final: 'c' },
+        { final: 'n' }, // status and cursor position reports
+        { prefix: '?', final: 'n' },
+        { intermediates: '$', final: 'p' }, // mode requests
+        { prefix: '?', intermediates: '$', final: 'p' },
+      ]) term.parser.registerCsiHandler(q, swallow)
+      term.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, swallow)
+      for (const n of [4, 10, 11, 12]) term.parser.registerOscHandler(n, (d) => replaying && d.includes('?'))
+
+      const show = (data: Uint8Array, seq: number) =>
+        term.write(data, () => {
+          // A view disposed before parsing never sent its replies.
+          if (!disposed && seq > (answered.get(id) ?? 0)) answered.set(id, seq)
+        })
       const writeChunk = (c: TerminalChunk) => {
         if (writtenSeq === null || c.seq <= writtenSeq) return
-        term.write(decode(c.data))
+        show(decode(c.data), c.seq)
         writtenSeq = c.seq
       }
       const offData = api.terminal.onData(id, (c) => {
@@ -298,7 +326,20 @@ function TerminalView({ id }: { id: string }) {
         .attach(id)
         .then((a) => {
           if (disposed) return
-          term.write(decode(a.data))
+          // Replay what an earlier view already parsed with its queries
+          // swallowed. The rest is answered: a new session's first query is
+          // still waiting, since the session starts before any view attaches.
+          // xterm runs a write's callback before parsing the next write.
+          const data = decode(a.data)
+          const start = a.seq - data.length
+          const seen = Math.min(Math.max((answered.get(id) ?? 0) - start, 0), data.length)
+          if (seen > 0) {
+            replaying = true
+            term.write(data.subarray(0, seen), () => {
+              replaying = false
+            })
+          }
+          show(data.subarray(seen), a.seq)
           writtenSeq = a.seq
           pending.forEach(writeChunk)
           pending = []
