@@ -1,6 +1,6 @@
 # AGENTS.md — ccpm context for coding tools
 
-This file is the canonical briefing for any coding assistant (Cursor, Claude Code, Codex, Copilot, etc.) touching this repository. Read it once at the start of a session and again if your task changes scope. Nothing in this file is load-bearing for runtime — it exists purely to make agents less wrong.
+This file is the canonical briefing for any coding assistant (Cursor, Claude Code, Codex, Copilot, etc.) touching this repository. Read it once at the start of a session and again if your task changes scope. Nothing in this file is load-bearing for runtime — it exists purely to make agents less wrong. Claude Code reads it through the one-line `@AGENTS.md` import in `CLAUDE.md`, so put project rules here, never in `CLAUDE.md`.
 
 ---
 
@@ -189,16 +189,18 @@ Three categories — any new MCP-related feature must document which it targets.
 
 When you make any substantive change to this repository (bug fix, feature, build/CI change, refactor with observable behavior, documentation that changes facts), you MUST append a new entry to `SUMMARY.md` in the format the file defines. Rules:
 
-- `SUMMARY.md` is a **local-only devlog** for the maintainer. It is listed in `.gitignore` and is never committed or pushed. Do not stage it, do not include it in PRs, and do not be alarmed when `git status` does not show it.
+- `SUMMARY.md` is a **local-only devlog** for the maintainer. It is listed in `.gitignore` and is never committed or pushed. Do not stage it, do not include it in any commit or PR, do not mention it in PR descriptions, and do not be alarmed when `git status` does not show it.
 - Add the entry **in the same session as the change**, before declaring the task done — not as a separate follow-up turn. The intent that "code change" and "log entry" land together is preserved at the session boundary instead of the commit boundary.
 - One entry per logically independent change. Do not batch unrelated fixes.
 - Entries go at the top of the `## Log` section (reverse chronological).
-- If a change is purely cosmetic (whitespace, typo, doc link rename), you may skip the log.
+- If a change is purely cosmetic (whitespace, typo, doc link rename), you may skip the log. When in doubt, write the entry.
 - Never rewrite or delete past entries. Correct a factual mistake with a new entry referencing the old one.
 
-The entry template is defined in `SUMMARY.md` itself; follow it exactly.
+The entry template is defined in `SUMMARY.md` itself (Type / Scope / Reasoning / Implementation summary, plus `Follow-ups deferred` when applicable); follow it exactly and don't invent a new shape.
 
-**Ask Me / docs grounding:** The public docs site streams answers from a Portkey prompt whose trusted context is `docs/lib/ai/ccpm-context.md`. Whenever you change user-facing commands, flags, platform support, limitations, troubleshooting, or README/docs facts that users might ask about, update `docs/lib/ai/ccpm-context.md` in the same PR/session. Template copy for Portkey: `docs/lib/ai/PORTKEY_PROMPT.md`.
+Before you say a task is done, do this self-check: if any tracked file under `ccpm/**`, `scripts/**`, `docs/**`, or top-level docs has been modified in this session and you have not appended a `SUMMARY.md` entry covering it, you are not done. Append the entry first.
+
+**Ask Me / docs grounding:** The public docs site streams answers from a Portkey prompt whose trusted context is `docs/lib/ai/ccpm-context.md` (loaded server-side for `POST /api/ask`). Whenever you change user-facing commands, flags, platform support, limitations, troubleshooting, or README/docs facts that users might ask about, update `docs/lib/ai/ccpm-context.md` in the same PR/session. Template copy for Portkey: `docs/lib/ai/PORTKEY_PROMPT.md`.
 
 Secondary agent hygiene:
 
