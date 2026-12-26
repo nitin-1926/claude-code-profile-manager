@@ -1,6 +1,6 @@
 # AGENTS.md — ccpm context for coding tools
 
-This file is the canonical briefing for any coding assistant (Cursor, Claude Code, Codex, Copilot, etc.) touching this repository. Read it once at the start of a session and again if your task changes scope. Nothing in this file is load-bearing for runtime — it exists purely to make agents less wrong.
+This file is the canonical briefing for any coding assistant (Cursor, Claude Code, Codex, Copilot, etc.) touching this repository. Read it once at the start of a session and again if your task changes scope. Nothing in this file is load-bearing for runtime — it exists purely to make agents less wrong. Claude Code reads it through the one-line `@AGENTS.md` import in `CLAUDE.md`, so put project rules here, never in `CLAUDE.md`.
 
 ---
 
@@ -189,16 +189,18 @@ Three categories — any new MCP-related feature must document which it targets.
 
 When you make any substantive change to this repository (bug fix, feature, build/CI change, refactor with observable behavior, documentation that changes facts), you MUST append a new entry to `SUMMARY.md` in the format the file defines. Rules:
 
-- `SUMMARY.md` is a **local-only devlog** for the maintainer. It is listed in `.gitignore` and is never committed or pushed. Do not stage it, do not include it in PRs, and do not be alarmed when `git status` does not show it.
+- `SUMMARY.md` is a **local-only devlog** for the maintainer. It is listed in `.gitignore` and is never committed or pushed. Do not stage it, do not include it in any commit or PR, do not mention it in PR descriptions, and do not be alarmed when `git status` does not show it.
 - Add the entry **in the same session as the change**, before declaring the task done — not as a separate follow-up turn. The intent that "code change" and "log entry" land together is preserved at the session boundary instead of the commit boundary.
 - One entry per logically independent change. Do not batch unrelated fixes.
 - Entries go at the top of the `## Log` section (reverse chronological).
-- If a change is purely cosmetic (whitespace, typo, doc link rename), you may skip the log.
+- If a change is purely cosmetic (whitespace, typo, doc link rename), you may skip the log. When in doubt, write the entry.
 - Never rewrite or delete past entries. Correct a factual mistake with a new entry referencing the old one.
 
-The entry template is defined in `SUMMARY.md` itself; follow it exactly.
+The entry template is defined in `SUMMARY.md` itself (Type / Scope / Reasoning / Implementation summary, plus `Follow-ups deferred` when applicable); follow it exactly and don't invent a new shape.
 
-**Ask Me / docs grounding:** The public docs site streams answers from a Portkey prompt whose trusted context is `docs/lib/ai/ccpm-context.md`. Whenever you change user-facing commands, flags, platform support, limitations, troubleshooting, or README/docs facts that users might ask about, update `docs/lib/ai/ccpm-context.md` in the same PR/session. Template copy for Portkey: `docs/lib/ai/PORTKEY_PROMPT.md`.
+Before you say a task is done, do this self-check: if any tracked file under `ccpm/**`, `scripts/**`, `docs/**`, or top-level docs has been modified in this session and you have not appended a `SUMMARY.md` entry covering it, you are not done. Append the entry first.
+
+**Ask Me / docs grounding:** The public docs site streams answers from a Portkey prompt whose trusted context is `docs/lib/ai/ccpm-context.md` (loaded server-side for `POST /api/ask`). Whenever you change user-facing commands, flags, platform support, limitations, troubleshooting, or README/docs facts that users might ask about, update `docs/lib/ai/ccpm-context.md` in the same PR/session. Template copy for Portkey: `docs/lib/ai/PORTKEY_PROMPT.md`.
 
 Secondary agent hygiene:
 
@@ -211,29 +213,30 @@ Secondary agent hygiene:
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **claude-code-profile-manager** (2518 symbols, 8098 relationships, 210 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **claude-code-profile-manager** (6573 symbols, 19270 relationships, 562 execution flows).
 
-> Index stale? Run `node .gitnexus/run.cjs analyze` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? `npx gitnexus analyze` (npm 11 crash → `npm i -g gitnexus`; #1939).
+> Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
 
 ## Always Do
 
-- **MUST run impact analysis before editing any symbol.** Before modifying a function, class, or method, run `impact({target: "symbolName", direction: "upstream"})` and report the blast radius (direct callers, affected processes, risk level) to the user.
-- **MUST run `detect_changes()` before committing** to verify your changes only affect expected symbols and execution flows. For regression review, compare against the default branch: `detect_changes({scope: "compare", base_ref: "main"})`.
-- **MUST warn the user** if impact analysis returns HIGH or CRITICAL risk before proceeding with edits.
-- When exploring unfamiliar code, use `query({query: "concept"})` to find execution flows instead of grepping. It returns process-grouped results ranked by relevance.
-- When you need full context on a specific symbol — callers, callees, which execution flows it participates in — use `context({name: "symbolName"})`.
+- **MUST run impact before editing.** Use `impact({target: "symbolName", direction: "upstream"})` or `node .gitnexus/run.cjs impact "symbolName" --direction upstream --repo .`; report callers, processes, and risk. Never substitute grep for graph analysis.
+- **MUST analyze graph changes before committing.** Use `detect_changes({scope: "all"})` (MCP) or `node .gitnexus/run.cjs detect-changes --scope all --repo .` (CLI fallback). `partial: true` or `truncated: true` is not a clean check — a zero means unseen, not unaffected; re-run it. For regression review: `detect_changes({scope: "compare", base_ref: "main"})` or `node .gitnexus/run.cjs detect-changes --scope compare --base-ref "main" --repo .`.
+- MUST warn on HIGH/CRITICAL `risk` pre-edit; never use `riskSharedAxes` to waive a HIGH/CRITICAL `risk` warning. Compare File/symbol: MCP File omits axes; Graph-RAG expands File.
+- **MUST treat `risk: UNKNOWN` as unresolved, not as low.** An empty caller set is not evidence the symbol is unused — it can also mean the callers are not resolvable by the index (plain-object property access, dynamic dispatch, cross-language calls). `impact` pairs `UNKNOWN` with a `riskNote` saying so. Confirm with a text search before treating the symbol as safe to change or delete; do not proceed on the strength of a zero.
+- **MUST use `query({search_query: "concept"})` for concepts/flows, `context({name: "symbolName"})` for a named symbol, or `impact` for blast radius, on read-only callers, dependencies, imports, or execution flow.** Graph first; text search only for empty/`UNKNOWN`/literals.
+- For security review, `explain({target: "fileOrSymbol"})` lists taint findings (source→sink flows; needs `analyze --pdg`).
 
 ## Never Do
 
-- NEVER edit a function, class, or method without first running `impact` on it.
-- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis.
+- NEVER edit a function, class, or method before MCP/CLI impact analysis.
+- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis, and never read `UNKNOWN` as an all-clear — it means the walk could not answer, which is the one verdict that requires confirming by other means.
 - NEVER rename symbols with find-and-replace — use `rename` which understands the call graph.
-- NEVER commit changes without running `detect_changes()` to check affected scope.
+- NEVER commit before MCP/CLI graph change analysis.
 
 ## Resources
 
 | Resource | Use for |
-|----------|---------|
+| --- | --- |
 | `gitnexus://repo/claude-code-profile-manager/context` | Codebase overview, check index freshness |
 | `gitnexus://repo/claude-code-profile-manager/clusters` | All functional areas |
 | `gitnexus://repo/claude-code-profile-manager/processes` | All execution flows |
@@ -242,12 +245,12 @@ This project is indexed by GitNexus as **claude-code-profile-manager** (2518 sym
 ## CLI
 
 | Task | Read this skill file |
-|------|---------------------|
-| Understand architecture / "How does X work?" | `.claude/skills/gitnexus/gitnexus-exploring/SKILL.md` |
-| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus/gitnexus-impact-analysis/SKILL.md` |
-| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus/gitnexus-debugging/SKILL.md` |
-| Rename / extract / split / refactor | `.claude/skills/gitnexus/gitnexus-refactoring/SKILL.md` |
-| Tools, resources, schema reference | `.claude/skills/gitnexus/gitnexus-guide/SKILL.md` |
-| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus/gitnexus-cli/SKILL.md` |
+| --- | --- |
+| Understand architecture / "How does X work?" | `.claude/skills/gitnexus-exploring/SKILL.md` |
+| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus-impact-analysis/SKILL.md` |
+| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus-debugging/SKILL.md` |
+| Rename / extract / split / refactor | `.claude/skills/gitnexus-refactoring/SKILL.md` |
+| Tools, resources, schema reference | `.claude/skills/gitnexus-guide/SKILL.md` |
+| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
 
 <!-- gitnexus:end -->
