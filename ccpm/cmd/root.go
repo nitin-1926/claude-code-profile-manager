@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = "0.9.1"
+var version = "0.9.2"
 
 var rootCmd = &cobra.Command{
 	Use:   "ccpm",
